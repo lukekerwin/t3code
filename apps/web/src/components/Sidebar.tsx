@@ -26,6 +26,7 @@ import {
   type Modifier,
 } from "@dnd-kit/core";
 import { SortableContext } from "@dnd-kit/sortable";
+import { useSidebarTabs } from "./sidebar/SidebarTabs";
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import {
   canSnooze,
@@ -1297,7 +1298,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
   const rowLayout = resolveSidebarRowLayout(storedRowLayout);
   const scopedProjectGroups = revealWidensScope ? [] : chosenProjectGroups;
   const scopedProjectRefs = scopedProjectGroups.flatMap((project) => project.memberProjectRefs);
-  const scopedProjectKeys = revealWidensScope ? null : chosenScopeProjectKeys;
+  const sidebarTabs = useSidebarTabs({
+    projectGroups,
+    threads,
+    serverConfigs,
+    delegatedUnderParent,
+    routeThreadKey,
+  });
+  const scopedProjectKeys = sidebarTabs.narrowScope(
+    revealWidensScope ? null : chosenScopeProjectKeys,
+  );
   const searchEnvironmentLabels =
     environmentLabelById.size > 1
       ? Object.fromEntries(
@@ -1386,6 +1396,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       : { id: "pin", label: gt`Pin project`, icon: "pin" },
                   ]
                 : []),
+              ...sidebarTabs.menuItems(group),
               { id: "project-settings", label: gt`Project settings`, icon: "settings" },
             ],
             position,
@@ -1407,6 +1418,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
           case "project-settings":
             openProjectSettings(group);
             return;
+          default:
+            sidebarTabs.handleMenuValue(group, clicked.value);
         }
       })();
     },
@@ -1455,15 +1468,16 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     serverConfigs,
     connectedEnvironmentIds,
     optimisticDrop,
-    threads: listedThreads,
+    threads: sidebarTabs.filterThreads(listedThreads),
     delegatedUnderParent,
     routeRowThreadKey,
     departingThreadKey,
     folderGroups: boringSidebarEnabled
-      ? scopedProjectGroups.length === 0
-        ? // An archived project keeps a folder for its active threads, below the rest.
-          [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
-        : scopedProjectGroups
+      ? (scopedProjectGroups.length === 0
+          ? // An archived project keeps a folder for its active threads, below the rest.
+            [...scopeGroups, ...projectGroups.filter((project) => project.archived)]
+          : scopedProjectGroups
+        ).filter(sidebarTabs.includesGroup)
       : null,
     keepEmptyFolders: (group) =>
       scopedProjectGroups.length > 0 || (group.pinned && !group.archived),
@@ -3377,13 +3391,14 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                 confirmsDelete: confirmThreadDelete,
               },
               messages,
-            ),
+            ).concat(sidebarTabs.threadMenuItems(thread)),
             position,
             source,
             { minWidth: 176 },
           ),
         );
         if (clicked._tag === "Failure" || clicked.value === null) return;
+        if (sidebarTabs.handleThreadMenuValue(thread, clicked.value)) return;
         if (
           threadActionRequiresOperate(clicked.value) &&
           !checkThreadOperations([thread], isThreadTriageAction(clicked.value), messages)
@@ -3716,11 +3731,12 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) setSearchHighlightKey(null);
             }}
           >
+            {sidebarTabs.strip}
             <SidebarThreadHeader
               hasProjects={projectGroups.length > 0}
               projectScope={
                 <SidebarProjectScopeMenu
-                  scopeGroups={scopeGroups}
+                  scopeGroups={scopeGroups.filter(sidebarTabs.includesGroup)}
                   scopedProjectGroups={scopedProjectGroups}
                   projectScopeKeys={projectScopeKeys}
                   showProjectEnvironments={showProjectEnvironments}

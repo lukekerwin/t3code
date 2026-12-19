@@ -28,6 +28,7 @@ import { Select, SelectItem, SelectPopup, SelectTrigger, SelectValue } from "../
 import { Switch } from "../ui/switch";
 import { commitNumberFieldOnEnter } from "./commitNumberFieldOnEnter";
 import { ScopedSwitch } from "./ScopedSwitch";
+import { SidebarTabsRow } from "./SidebarTabsRow";
 import {
   SettingResetButton,
   SettingsPageContainer,
@@ -120,6 +121,7 @@ function LabsSettings() {
     <SettingsPageContainer>
       <SettingsSection id="beta" title={gt`Beta`}>
         <BoringSidebarRow />
+        <SidebarTabsRow />
         <ThreadGroupsRow />
         <ThreadGroupTintRow />
         <BroadcastModeRow />

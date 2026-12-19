@@ -25471,5 +25471,11 @@
   "db7510b9fd01d062": "Nadpisania",
   "4b0d04596075e4c8": "Każde repozytorium używa konta domyślnego. Dodaj nadpisanie, aby użyć innego loginu dla właściciela lub repozytorium.",
   "1c62629150f90c20": "Wszystkie repozytoria tego właściciela",
-  "d474542c17ada902": "Dodaj nadpisanie"
+  "d474542c17ada902": "Dodaj nadpisanie",
+  "a244c40aeaa3ae56": "Sidebar tabs",
+  "8517a7d642baf773": "beta accounts communications clients split sidebar tabs",
+  "ccc6720ba2b9d088": "Move to tab",
+  "2a9b674fe9386ecd": [["tab"], ", ", ["count"], " need you"],
+  "4c6e3362a89e891e": "Split the sidebar into Builds, Issues and Communication tabs. Threads under ~/Projects/Clients go to Issues unless you pick Builds when starting one; the rest go to Communication. Right-click a thread or project folder to move it.",
+  "3d78c1b680537811": "Sidebar tab for this thread"
 }

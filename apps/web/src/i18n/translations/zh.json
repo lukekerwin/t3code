@@ -22125,5 +22125,11 @@
   "db7510b9fd01d062": "覆盖",
   "4b0d04596075e4c8": "所有仓库都使用默认账户。添加覆盖即可为某个所有者或仓库使用其他登录账户。",
   "1c62629150f90c20": "此所有者的所有仓库",
-  "d474542c17ada902": "添加覆盖"
+  "d474542c17ada902": "添加覆盖",
+  "a244c40aeaa3ae56": "Sidebar tabs",
+  "8517a7d642baf773": "beta accounts communications clients split sidebar tabs",
+  "ccc6720ba2b9d088": "Move to tab",
+  "2a9b674fe9386ecd": [["tab"], ", ", ["count"], " need you"],
+  "4c6e3362a89e891e": "Split the sidebar into Builds, Issues and Communication tabs. Threads under ~/Projects/Clients go to Issues unless you pick Builds when starting one; the rest go to Communication. Right-click a thread or project folder to move it.",
+  "3d78c1b680537811": "Sidebar tab for this thread"
 }

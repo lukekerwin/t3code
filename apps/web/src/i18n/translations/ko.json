@@ -22513,5 +22513,11 @@
   "db7510b9fd01d062": "재정의",
   "4b0d04596075e4c8": "모든 저장소가 기본 계정을 사용합니다. 소유자나 저장소별로 다른 로그인을 사용하려면 재정의를 추가하세요.",
   "1c62629150f90c20": "이 소유자의 모든 저장소",
-  "d474542c17ada902": "재정의 추가"
+  "d474542c17ada902": "재정의 추가",
+  "a244c40aeaa3ae56": "Sidebar tabs",
+  "8517a7d642baf773": "beta accounts communications clients split sidebar tabs",
+  "ccc6720ba2b9d088": "Move to tab",
+  "2a9b674fe9386ecd": [["tab"], ", ", ["count"], " need you"],
+  "4c6e3362a89e891e": "Split the sidebar into Builds, Issues and Communication tabs. Threads under ~/Projects/Clients go to Issues unless you pick Builds when starting one; the rest go to Communication. Right-click a thread or project folder to move it.",
+  "3d78c1b680537811": "Sidebar tab for this thread"
 }

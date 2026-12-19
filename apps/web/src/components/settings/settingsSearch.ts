@@ -567,6 +567,12 @@ const SETTINGS_SEARCH_ITEMS = [
     searchTerms: [msg("beta folders project tree classic sidebar")],
   },
   {
+    id: "sidebar-tabs",
+    title: msg("Sidebar tabs"),
+    to: "/settings/labs",
+    searchTerms: [msg("beta accounts communications clients split sidebar tabs")],
+  },
+  {
     id: "thread-groups",
     title: msg("Thread groups"),
     to: "/settings/labs",
