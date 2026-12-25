@@ -60,7 +60,7 @@ import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { DEFAULT_SIDEBAR_TABS, useQueueType } from "../sidebarTabs";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
-import { HandoffDetails, SortableThreadRow } from "./sidebar/SidebarThreadRow";
+import { HandoffDetails, QueueDateBadge, SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { SidebarProvider } from "./ui/sidebar";
 
@@ -1887,7 +1887,8 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     .element()
     .closest<HTMLElement>("[data-sidebar-row]")!;
   expect(row.textContent).toContain("Review the revised");
-  expect(row.textContent).toContain("Target");
+  expect(row.textContent).not.toContain("Target");
+  expect(row.textContent).toContain("12/22");
   expect(row.textContent).not.toContain("Clients");
   expect(row.textContent).not.toContain("Slack");
   const rank = row.querySelector('[data-testid="queue-rank"]')!;
@@ -1955,4 +1956,17 @@ it("separates the next action, priority, date and follow-up in a narrow thread c
   expect(root.textContent).toContain("<2m");
   expect(root.textContent).toContain("Follow up with Chris");
   expect(root.textContent).not.toContain("Due date");
+});
+
+it("changes a zero-padded queue badge at each local midnight without remounting", async () => {
+  using _timers = fakeTimers({ now: new Date(2027, 0, 4, 23, 59, 59) });
+  await using screen = await render(<QueueDateBadge date="2027-01-05" delivery />);
+  const badge = screen.getByTestId("queue-date").element();
+  expect(badge.textContent).toBe("01/05");
+  expect(badge.getAttribute("aria-label")).toContain("Due date");
+  expect(badge.className).toContain("bg-success");
+  await act(() => vi.advanceTimersByTime(1000));
+  expect(badge.className).toContain("bg-warning");
+  await act(() => vi.advanceTimersByTime(86400000));
+  expect(badge.className).toContain("bg-destructive");
 });

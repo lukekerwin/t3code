@@ -330,6 +330,30 @@ export function SidebarProviderStack(props: {
   );
 }
 
+export function QueueDateBadge({ date, delivery }: { date: string; delivery: boolean }) {
+  const gt = useGT();
+  // Advance by a local calendar day so DST never shifts the color change.
+  const midnight = new Date(date + "T00:00:00");
+  const started = useDeadlinePassed(midnight.getTime());
+  const past = useDeadlinePassed(midnight.setDate(midnight.getDate() + 1));
+  return (
+    <span
+      data-testid="queue-date"
+      aria-label={(delivery ? gt`Due date` : gt`Progress target`) + " " + date}
+      className={cn(
+        "inline-flex shrink-0 items-center rounded px-1.5 text-2xs leading-4 font-medium tabular-nums",
+        past
+          ? "bg-destructive/10 text-destructive"
+          : started
+            ? "bg-warning/10 text-warning-foreground"
+            : "bg-success/10 text-success-foreground",
+      )}
+    >
+      {date.slice(5, 7) + "/" + date.slice(8, 10)}
+    </span>
+  );
+}
+
 // Format dates only when the shared hover card actually mounts.
 export function HandoffDetails({
   action,
@@ -1270,8 +1294,9 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const effort = nextAction?.effort ? effortLabels[nextAction.effort] : null;
   const nextDate =
     savedWorkflow?.status === "done" ? undefined : nextAccountDate(delivery?.date, target?.date);
-  const end = nextDate ? new Date(nextDate + "T00:00:00") : null;
-  const late = useDeadlinePassed(end ? end.setDate(end.getDate() + 1) : null);
+  const dateBadge = nextDate ? (
+    <QueueDateBadge date={nextDate} delivery={nextDate === delivery?.date} />
+  ) : null;
   const workflow = status === "ready" && !isWoke ? savedWorkflow : null;
   const due = useDeadlinePassed(workflow?.followUpAt ? Date.parse(workflow.followUpAt) : null);
   const topStatus = workflow
@@ -1617,20 +1642,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {priority.level}
         </span>
       )}
-      {nextDate && (
-        <span
-          className={cn(
-            "me-1 text-xs tabular-nums",
-            late && nextDate === delivery?.date ? "text-destructive" : "text-muted-foreground",
-          )}
-        >
-          {nextDate === delivery?.date ? gt`Due` : gt`Target`}{" "}
-          {new Date(nextDate + "T00:00:00").toLocaleDateString(undefined, {
-            month: "short",
-            day: "numeric",
-          })}
-        </span>
-      )}
+      {dateBadge && <span className="me-1">{dateBadge}</span>}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
@@ -2624,32 +2636,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       </span>
                     )}
                   </div>
-                  {nextDate && (
-                    <span
-                      data-testid="queue-date"
-                      className={cn(
-                        "flex shrink-0 items-baseline gap-1 text-xs tabular-nums",
-                        nextDate === delivery?.date
-                          ? late
-                            ? "text-destructive"
-                            : "font-medium text-warning-foreground"
-                          : "text-foreground/85",
-                      )}
-                    >
-                      <span
-                        className={cn(
-                          "text-2xs",
-                          nextDate !== delivery?.date && "text-muted-foreground",
-                        )}
-                      >
-                        {nextDate === delivery?.date ? gt`Due` : gt`Target`}
-                      </span>
-                      {new Date(nextDate + "T00:00:00").toLocaleDateString(undefined, {
-                        month: "short",
-                        day: "numeric",
-                      })}
-                    </span>
-                  )}
+                  {dateBadge}
                 </>
               ) : (
                 titleLineItems
