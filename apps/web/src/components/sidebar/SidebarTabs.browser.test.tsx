@@ -71,7 +71,7 @@ it("isolates one level, defaults unset priorities to P2 and clears with All or a
 
 it("switches work views independently from priority", async () => {
   function Controls() {
-    const [view, setView] = useState<WorkFilter>("actionable");
+    const [view, setView] = useState<WorkFilter>("open");
     const [priority, setPriority] = useState<PriorityLevel | null>("P1");
     return (
       <div style={{ width: 280 }}>
@@ -82,7 +82,7 @@ it("switches work views independently from priority", async () => {
   }
   await using screen = await render(<Controls />);
   const work = page.getByRole("group", { name: "Work status" });
-  for (const name of ["Actionable", "Quick wins", "Send", "Waiting", "All", "Actionable"]) {
+  for (const name of ["Open", "Quick wins", "Send", "Waiting", "All", "Open"]) {
     const button = work.getByRole("button", { name });
     await button.click();
     await expect.element(button).toHaveAttribute("aria-pressed", "true");

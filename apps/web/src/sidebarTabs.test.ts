@@ -126,12 +126,12 @@ it("distinguishes peer review from user review and keeps runtime requests visibl
     attention: true,
   });
   expect(view({ ...peer, status: "backlog" })).toEqual({ view: "actionable", attention: false });
-  expect(view({ ...peer, status: "done" }).view).toBe("all");
+  expect(view({ ...peer, status: "done" }).view).toBe("done");
   expect(threadWorkView({ ...thread, hasPendingApprovals: true }, null, now, peer)).toEqual({
     view: "actionable",
     attention: true,
   });
-  expect(threadWorkView({ ...thread, remoteWorking: true }, null, now, peer).view).toBe("all");
+  expect(threadWorkView({ ...thread, remoteWorking: true }, null, now, peer).view).toBe("working");
 });
 
 it("resurfaces actionable PR changes, respecting manual locks and unrelated links", () => {
@@ -192,7 +192,7 @@ it("only shows current actionable handoffs and isolates quick wins", () => {
   expect(matchesWorkFilter("quick", "actionable", true)).toBe(true);
   expect(matchesWorkFilter("quick", "actionable", false)).toBe(false);
   expect(matchesWorkFilter("quick", "waiting", true)).toBe(false);
-  expect(matchesWorkFilter("actionable", "actionable", false)).toBe(true);
+  expect(matchesWorkFilter("open", "actionable", false)).toBe(true);
   expect(matchesWorkFilter("all", "waiting", false)).toBe(true);
 });
 
@@ -204,7 +204,7 @@ it("keeps personal sends in attention, Actionable and eligible Quick Wins while 
   expect(attention).toBe(true);
   expect(view).toBe("send");
   expect(matchesWorkFilter("send", view, false)).toBe(true);
-  expect(matchesWorkFilter("actionable", view, false)).toBe(true);
+  expect(matchesWorkFilter("open", view, false)).toBe(true);
   expect(matchesWorkFilter("quick", view, true)).toBe(true);
   expect(matchesWorkFilter("quick", view, false)).toBe(false);
   expect(matchesWorkFilter("waiting", view, true)).toBe(false);
@@ -251,4 +251,21 @@ it("keeps meeting work in Waiting until the specific occurrence starts", () => {
     view: "actionable",
     attention: true,
   });
+});
+
+it("keeps open work through transitions and hides snoozed and settled rows", () => {
+  const now = "2026-12-25T16:00:00Z";
+  const row = makeThreadFixture();
+  for (const status of ["working", "done", "waiting", "review", "send", "pr-review"] as const) {
+    const { view } = threadWorkView(row, null, now, { status, manual: false });
+    expect(matchesWorkFilter("open", view, false)).toBe(true);
+  }
+  for (const thread of [
+    { ...row, settledOverride: "settled" as const },
+    { ...row, snoozedUntil: "2026-12-28T14:00:00Z" },
+    { ...row, archivedAt: now },
+  ]) {
+    expect(matchesWorkFilter("open", threadWorkView(thread, null, now).view, false)).toBe(false);
+  }
+  expect(matchesWorkFilter("quick", "working", true)).toBe(false);
 });

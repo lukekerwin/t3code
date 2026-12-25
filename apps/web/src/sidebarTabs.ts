@@ -110,7 +110,8 @@ export function assignSidebarTabs(input: {
   return { projectTabsByGroupKey, projectTabsByMemberKey };
 }
 
-export type WorkFilter = "send" | "actionable" | "waiting" | "all" | "quick";
+export type WorkView = "working" | "done" | "send" | "actionable" | "waiting" | "all";
+export type WorkFilter = "send" | "open" | "waiting" | "all" | "quick";
 export const effortLabels = {
   "under-2": "<2m",
   "2-5": "2–5m",
@@ -121,7 +122,7 @@ export const effortLabels = {
 export function currentNextAction(
   thread: Pick<SidebarThreadSummary, "latestUserMessageAt">,
   action: ThreadNextAction | null | undefined,
-  view: Exclude<WorkFilter, "quick">,
+  view: WorkView,
 ) {
   if (
     !action ||
@@ -132,14 +133,10 @@ export function currentNextAction(
     return null;
   return action;
 }
-export function matchesWorkFilter(
-  filter: WorkFilter,
-  view: Exclude<WorkFilter, "quick"> | undefined,
-  quick: boolean,
-) {
+export function matchesWorkFilter(filter: WorkFilter, view: WorkView | undefined, quick: boolean) {
   const actionable = view === "actionable" || view === "send";
   if (filter === "quick") return actionable && quick;
-  if (filter === "actionable") return actionable;
+  if (filter === "open") return view !== undefined && view !== "all";
   return filter === "all" || view === filter;
 }
 
@@ -184,7 +181,7 @@ export function threadWorkView(
   lastVisitedAt: string | null | undefined,
   now: string,
   workflow?: ThreadWorkflow | null,
-): { view: Exclude<WorkFilter, "quick">; attention: boolean } {
+): { view: WorkView; attention: boolean } {
   const hidden = { view: "all", attention: false } as const;
   if (thread.archivedAt !== null || effectiveSnoozed(thread, { now })) return hidden;
   const row = { ...thread, lastVisitedAt };
@@ -198,11 +195,12 @@ export function threadWorkView(
       status === "connecting" ||
       status === "reconnecting"
     )
-      return hidden;
+      return { view: "working", attention: false };
     return { view: "actionable", attention: true };
   }
   if (thread.settledOverride === "settled") return hidden;
-  if (workflow?.status === "done" || workflow?.status === "working") return hidden;
+  if (workflow?.status === "done" || workflow?.status === "working")
+    return { view: workflow.status, attention: false };
   const attention = workflow ? workflowNeedsAttention(workflow, now) : hasUnseenCompletion(row);
   if (
     !attention &&
@@ -257,7 +255,7 @@ export function workflowNeedsAttention(workflow: ThreadWorkflow, now: string) {
 }
 
 /** Only use the current handoff. A title mentioning email can describe a technical bug. */
-export function communicationNeeded(view: Exclude<WorkFilter, "quick">, text?: string) {
+export function communicationNeeded(view: WorkView, text?: string) {
   return (
     view === "send" ||
     (view === "actionable" &&

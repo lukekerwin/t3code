@@ -1849,9 +1849,21 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     },
     threadShell(assistant.id, 3),
     { ...threadShell(assistant.id, 4), hasPendingApprovals: true },
+    {
+      ...threadShell(client.id, 5),
+      remoteWorking: true,
+      latestUserAuthoredMessageAt: "2026-12-24T09:00:00Z",
+    },
+    {
+      ...threadShell(client.id, 6),
+      remoteWorking: true,
+      pinnedAt: "2026-12-24T08:00:00Z",
+      latestUserAuthoredMessageAt: "2026-12-24T10:00:00Z",
+    },
   ];
   __setClientSettingsForTests({
     ...DEFAULT_CLIENT_SETTINGS,
+    sidebarWorkingShelfEnabled: true,
     sidebarTabs: DEFAULT_SIDEBAR_TABS.map((tab) => ({
       ...tab,
       folders: tab.folders.length ? ["/projects/Clients"] : [],
@@ -1877,6 +1889,9 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
   );
   const content = () => screen.container.textContent;
   expect(content()).toContain("Global queue · 3");
+  expect(content()).toContain("Needs you · 3");
+  expect(content()).toContain("Working · 2");
+  expect(content()).toMatch(/Thread 4.*Working · 2.*Thread 6.*Thread 5/s);
   expect(content()).toContain("Background · 1");
   expect(content()).not.toContain("Thread 3");
   expect(content()).toContain("Thread 4");
