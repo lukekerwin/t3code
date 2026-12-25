@@ -1,3 +1,4 @@
+import type { ServerSettings, ThreadNextAction, ThreadWorkflow } from "@t3tools/contracts/settings";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import {
   currentNextAction,
@@ -328,6 +329,84 @@ export function SidebarProviderStack(props: {
   );
 }
 
+// Format dates only when the shared hover card actually mounts.
+export function HandoffDetails({
+  action,
+  priority,
+  delivery,
+  target,
+  workflow,
+}: {
+  action: ThreadNextAction | null | undefined;
+  priority: ServerSettings["threadPriorities"][string] | undefined;
+  delivery: ServerSettings["threadDueDates"][string] | undefined;
+  target: ServerSettings["threadTargets"][string] | undefined;
+  workflow: ThreadWorkflow | null | undefined;
+}) {
+  const gt = useGT();
+  if (!action && !priority && !delivery && !target && !workflow) return null;
+  const day = (date: string) =>
+    new Date(date + "T00:00:00").toLocaleDateString(undefined, {
+      month: "short",
+      day: "numeric",
+      year: "numeric",
+    });
+  const timing = (label: string, value: string, reason?: string) => (
+    <div>
+      <div className="flex flex-wrap items-baseline justify-between gap-x-2 font-medium text-foreground/90">
+        <dt>{label}</dt>
+        <dd className="tabular-nums">{value}</dd>
+      </div>
+      {reason && <dd className="mt-0.5">{reason}</dd>}
+    </div>
+  );
+  return (
+    <div className="mb-0.5 grid min-w-0 max-w-72 gap-2 border-b border-border/60 pb-2.5 text-xs leading-relaxed whitespace-normal [overflow-wrap:anywhere]">
+      {action && (
+        <div className="rounded-md bg-foreground/5 px-2.5 py-2">
+          <div className="mb-1 flex items-center justify-between gap-2 text-2xs font-semibold tracking-wide uppercase">
+            <span>{gt`Next action`}</span>
+            {action.effort && (
+              <span className="text-foreground/80 normal-case tabular-nums">
+                {effortLabels[action.effort]}
+              </span>
+            )}
+          </div>
+          <div className="text-sm leading-snug font-medium text-foreground" dir="auto">
+            {action.text}
+          </div>
+        </div>
+      )}
+      <dl className="grid gap-2 empty:hidden">
+        {priority && (
+          <div className="flex items-baseline gap-2">
+            <dt className={cn("shrink-0 font-semibold", priorityColor[priority.level])}>
+              {priority.level}
+            </dt>
+            <dd>{priority.manual ? gt`Manual priority` : priority.reason || gt`Priority`}</dd>
+          </div>
+        )}
+        {delivery && timing(gt`Due date`, day(delivery.date), delivery.reason)}
+        {target && timing(gt`Progress target`, day(target.date), target.reason)}
+        {workflow &&
+          (workflow.followUpAt || workflow.reason) &&
+          timing(
+            workflow.followUpAt ? gt`Follow-up` : gt`Status`,
+            workflow.followUpAt
+              ? new Date(workflow.followUpAt).toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })
+              : workflowLabels(gt)[workflow.status],
+            workflow.reason,
+          )}
+      </dl>
+    </div>
+  );
+}
+
 function SidebarThreadTooltip({
   workflowDetail,
   thread,
@@ -362,7 +441,7 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
-  workflowDetail?: string | undefined;
+  workflowDetail?: ReactNode;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
@@ -389,9 +468,7 @@ function SidebarThreadTooltip({
           ) : null
         }
       >
-        {workflowDetail && (
-          <div className="max-w-72 whitespace-normal break-words">{workflowDetail}</div>
-        )}
+        {workflowDetail}
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -1191,11 +1268,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const late = useDeadlinePassed(end ? end.setDate(end.getDate() + 1) : null);
   const workflow = status === "ready" && !isWoke ? savedWorkflow : null;
   const due = useDeadlinePassed(workflow?.followUpAt ? Date.parse(workflow.followUpAt) : null);
-  const detail = workflow
-    ? [workflow.reason, workflow.followUpAt ? new Date(workflow.followUpAt).toLocaleString() : null]
-        .filter(Boolean)
-        .join(" · ")
-    : undefined;
   const topStatus = workflow
     ? {
         label:
@@ -1245,23 +1317,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const detailsTooltip = (
     <SidebarThreadTooltip
-      workflowDetail={[
-        nextAction ? [gt`Next action`, nextAction.text, effort].filter(Boolean).join(" · ") : null,
-        priority
-          ? priority.level +
-            " · " +
-            (priority.manual ? gt`Manual priority` : (priority.reason ?? ""))
-          : null,
-        delivery
-          ? [gt`Due date`, delivery.date, delivery.reason].filter(Boolean).join(" · ")
-          : null,
-        target
-          ? [gt`Progress target`, target.date, target.reason].filter(Boolean).join(" · ")
-          : null,
-        detail,
-      ]
-        .filter(Boolean)
-        .join(" · ")}
+      workflowDetail={
+        <HandoffDetails
+          action={nextAction}
+          priority={priority}
+          delivery={delivery}
+          target={target}
+          workflow={workflow}
+        />
+      }
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}

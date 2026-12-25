@@ -224,7 +224,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_next_action_read", {
     ...shared,
     description:
-      "Read the saved user handoff and estimated human effort for this or another thread. Check for newer user messages before relying on it.",
+      "Read the saved handoff, effort, optional ranking facts and updatedAt for this or another thread. Check for newer user messages before relying on it.",
     parameters: Schema.Struct(sidebarTarget),
     success: Schema.Struct({ threadId: ThreadId, action: Schema.NullOr(ThreadNextAction) }),
   })
@@ -233,8 +233,12 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_next_action_set", {
     ...shared,
     description:
-      "Set one concrete next action for the user, verb first, one line up to 100 characters without sensitive details. Estimate user minutes only, under-2 for a quick win, null effort if uncertain. Set action to null to clear.",
-    parameters: Schema.Struct({ ...sidebarTarget, action: Schema.NullOr(NextActionInput) }),
+      "Set one concrete next action for the user, verb first, one line up to 100 characters without sensitive details. Estimate user minutes only, under-2 for a quick win, null effort if uncertain. Read first. Pass expectedUpdatedAt (null if absent), required for facts or replacing them. Set action to null to clear. Optional facts describe this step only. customerOwed means an outstanding customer obligation. unblock releases independent work, close resolves the task. Cite brief evidence. deadlineAt is an explicit timed commitment. delivery must match the saved confirmed due date. startBy requires delivery and a supported latest safe start. Use ISO timestamps with offsets. Never infer from targets.",
+    parameters: Schema.Struct({
+      ...sidebarTarget,
+      expectedUpdatedAt: Schema.optionalKey(Schema.NullOr(WorkflowFollowUp)),
+      action: Schema.NullOr(NextActionInput),
+    }),
     success: Schema.Struct({ threadId: ThreadId, action: Schema.NullOr(ThreadNextAction) }),
   }).annotate(Tool.Destructive, true),
   Tool.make("t3_priority_read", {

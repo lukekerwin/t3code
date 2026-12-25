@@ -1599,7 +1599,24 @@ export const ThreadDate = Schema.Struct({
 });
 const ThreadDates = Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ThreadDate));
 export const ActionEffort = Schema.Literals(["under-2", "2-5", "5-15", "15-30", "30+"]);
+const isHandoffDate = Schema.is(AccountDate);
+const HandoffTime = WorkflowFollowUp.check(
+  Schema.makeFilter(
+    (value) => isHandoffDate(value.slice(0, 10)) && Number(value.slice(11, 13)) < 24,
+  ),
+);
+// One assessment lives and expires with its handoff. No rank or authorization is stored.
+export const HandoffFacts = Schema.Struct({
+  audience: Schema.Literals(["customer", "internal"]),
+  customerOwed: Schema.Boolean,
+  outcome: Schema.Literals(["unblock", "close", "progress"]),
+  evidence: WorkflowReason.check(Schema.isPattern(/^[^\r\n]+$/)),
+  deadlineAt: Schema.optionalKey(HandoffTime),
+  delivery: Schema.optionalKey(AccountDate),
+  startBy: Schema.optionalKey(HandoffTime),
+});
 export const NextActionInput = Schema.Struct({
+  facts: Schema.optionalKey(HandoffFacts),
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^[^\r\n]+$/)),
   effort: Schema.NullOr(ActionEffort),
 });

@@ -353,27 +353,70 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       return { threadId: id, action: current.threadNextActions[id] ?? null };
     }),
   ),
-  t3_next_action_set: McpToolAccess.writesEnvironment(({ threadId, action }, check) =>
-    Effect.gen(function* () {
-      const { settings, scope } = yield* access;
-      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const update = Effect.gen(function* () {
-        const id = (yield* readThread(threadId)).projection.thread.id;
-        yield* check;
-        const updatedAt = DateTime.formatIso(yield* DateTime.now);
-        const saved = yield* settings
-          .updateSettings({
-            threadNextActions: {
-              [id]: action ? { ...action, updatedAt } : null,
-            },
-          })
-          .pipe(Effect.mapError(unavailable));
-        return { threadId: id, action: saved.threadNextActions[id] ?? null };
-      });
-      return yield* scope.thread === undefined
-        ? update
-        : executor.withLock(scope.thread.threadId, update);
-    }),
+  t3_next_action_set: McpToolAccess.writesEnvironment(
+    ({ threadId, action, expectedUpdatedAt }, check) =>
+      Effect.gen(function* () {
+        const { settings, scope } = yield* access;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const update = Effect.gen(function* () {
+          const id = (yield* readThread(threadId)).projection.thread.id;
+          yield* check;
+          const facts = action?.facts;
+          if (facts && expectedUpdatedAt === undefined)
+            return yield* invalid(
+              "Read the handoff first and supply expectedUpdatedAt, null if absent.",
+            );
+          if (facts?.customerOwed && facts.audience === "internal")
+            return yield* invalid("A customer obligation needs customer audience.");
+          if (
+            facts?.startBy &&
+            (!facts.delivery ||
+              facts.startBy.slice(0, 10) > facts.delivery ||
+              (facts.deadlineAt && Date.parse(facts.startBy) > Date.parse(facts.deadlineAt)))
+          )
+            return yield* invalid(
+              "Latest safe start requires a confirmed delivery and cannot follow the deadline.",
+            );
+          const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+          const prior = current.threadNextActions[id];
+          // Make sequential writes distinguishable even when the clock has not advanced.
+          const updatedAt = DateTime.formatIso(
+            DateTime.makeUnsafe(
+              Math.max(
+                DateTime.toEpochMillis(yield* DateTime.now),
+                prior ? Date.parse(prior.updatedAt) + 1 : 0,
+              ),
+            ),
+          );
+          let matched = false;
+          const saved = yield* settings
+            .updateSettings(
+              {
+                threadNextActions: {
+                  [id]: action ? { ...action, updatedAt } : null,
+                },
+              },
+              (snapshot) => {
+                const existing = snapshot.threadNextActions[id];
+                matched =
+                  (expectedUpdatedAt === undefined
+                    ? !existing?.facts && existing?.updatedAt === prior?.updatedAt
+                    : (existing?.updatedAt ?? null) === expectedUpdatedAt) &&
+                  (!facts?.delivery || snapshot.threadDueDates[id]?.date === facts.delivery);
+                return matched;
+              },
+            )
+            .pipe(Effect.mapError(unavailable));
+          if (!matched)
+            return yield* invalid(
+              "Handoff or delivery differs. Read the latest handoff and dates, reassess, then use expectedUpdatedAt. Do not retry blindly.",
+            );
+          return { threadId: id, action: saved.threadNextActions[id] ?? null };
+        });
+        return yield* scope.thread === undefined
+          ? update
+          : executor.withLock(scope.thread.threadId, update);
+      }),
   ),
   t3_priority_read: McpToolAccess.reads(({ threadId }) =>
     Effect.gen(function* () {

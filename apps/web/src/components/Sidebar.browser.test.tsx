@@ -55,7 +55,7 @@ import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { DEFAULT_SIDEBAR_TABS, useQueueType } from "../sidebarTabs";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
-import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
+import { HandoffDetails, SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { SidebarProvider } from "./ui/sidebar";
 
@@ -1859,4 +1859,42 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
   expect(content()).toContain("Thread 3");
   await page.getByRole("button", { name: /Global queue/ }).click();
   expect(content()).toContain("Thread 1");
+});
+
+it("separates the next action, priority, date and follow-up in a narrow thread card", async () => {
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  using stack = new DisposableStack();
+  stack.defer(() => style.remove());
+  await using screen = await render(
+    <div style={{ width: 268 }}>
+      <HandoffDetails
+        action={{
+          text: "Follow up with Chris on Slack for the onboarding date",
+          effort: "under-2",
+          updatedAt: "2026-12-22T12:00Z",
+        }}
+        priority={{ level: "P1", manual: false, reason: "Onboarding depends on recordings." }}
+        target={{ date: "2026-12-22", manual: false, reason: "Confirm availability." }}
+        delivery={null}
+        workflow={{
+          status: "waiting",
+          manual: false,
+          followUpAt: "2026-12-25T17:00Z",
+          reason: "Check the handoff.",
+        }}
+      />
+    </div>,
+  );
+  const root = screen.container.firstElementChild!;
+  expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth + 1);
+  expect([...root.querySelectorAll("dt")].map((x) => x.textContent)).toEqual([
+    "P1",
+    "Progress target",
+    "Follow-up",
+  ]);
+  expect(root.textContent).toContain("<2m");
+  expect(root.textContent).toContain("Follow up with Chris");
+  expect(root.textContent).not.toContain("Due date");
 });

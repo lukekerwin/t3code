@@ -497,3 +497,66 @@ it.effect("sets, revises and clears a thread handoff independently of workflow",
     expect((yield* read()).at(-1)?.result).toEqual({ threadId, action: null });
   }).pipe(Effect.provide(layerEnvironment({}))),
 );
+
+it.effect(
+  "guards handoff evidence against stale writers, mismatched delivery and legacy overwrites",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const facts = {
+        audience: "customer",
+        customerOwed: true,
+        outcome: "unblock",
+        evidence: "Customer requested a launch check",
+      } as const;
+      const action = { text: "Approve a test", effort: "under-2" as const, facts };
+      const set = (
+        expectedUpdatedAt: string | null,
+        next:
+          | (typeof action & { facts: typeof facts & { delivery?: string; startBy?: string } })
+          | null,
+      ) =>
+        toolkit.handle("t3_next_action_set", { action: next, expectedUpdatedAt }).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((rows) => rows.at(-1)?.result),
+        );
+      const read = () =>
+        toolkit.handle("t3_next_action_read", {}).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((rows) => rows.at(-1)?.result),
+        );
+      const conflict = { code: "invalid_request" };
+      expect(
+        yield* set(null, { ...action, facts: { ...facts, startBy: "2026-12-25T15:00Z" } }),
+      ).toMatchObject(conflict);
+      expect(
+        yield* set(null, { ...action, facts: { ...facts, delivery: "2026-12-30" } }),
+      ).toMatchObject(conflict);
+      yield* toolkit
+        .handle("t3_dates_set", { date: "2026-12-30", kind: "due", reason: "Verified delivery" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      const launch = {
+        ...action,
+        facts: { ...facts, delivery: "2026-12-30", startBy: "2026-12-29T13:00:00-05:00" },
+      };
+      expect(yield* set(null, launch)).toMatchObject({ action: launch });
+      const first = yield* read();
+      if (!first || !("action" in first) || !first.action) throw new Error("missing handoff");
+      const stamp = first.action.updatedAt;
+      expect(yield* set(null, null)).toMatchObject(conflict);
+      expect(yield* set(stamp, { ...action, text: "Review the test" })).toMatchObject({
+        action: { text: "Review the test" },
+      });
+      expect(yield* set(stamp, action)).toMatchObject(conflict);
+      const legacy = yield* toolkit
+        .handle("t3_next_action_set", { action: null })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(legacy.at(-1)?.result).toMatchObject(conflict);
+      const last = yield* read();
+      if (!last || !("action" in last) || !last.action) throw new Error("lost handoff");
+      expect(last.action.facts).toEqual(facts);
+      expect(yield* set(last.action.updatedAt, null)).toMatchObject({ action: null });
+    }).pipe(Effect.provide(layerEnvironment({}))),
+);
