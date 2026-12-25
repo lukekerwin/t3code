@@ -1,16 +1,12 @@
-import type {
-  ThreadNextAction,
-  ThreadWorkflow,
-  EnvironmentId,
-  SidebarTab,
-} from "@t3tools/contracts";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
+import type { ThreadNextAction, ThreadWorkflow, SidebarTab } from "@t3tools/contracts/settings";
 import { effectiveSnoozed } from "@t3tools/client-runtime/state/thread-settled";
 import {
   hasUnseenCompletion,
   resolveThreadListRowStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
-import { Schema } from "effect";
+import * as Schema from "effect/Schema";
 import type { SidebarProjectSnapshot } from "./sidebarProjectGrouping";
 import type { SidebarThreadSummary } from "./types";
 

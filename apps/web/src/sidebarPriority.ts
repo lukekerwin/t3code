@@ -1,4 +1,4 @@
-import type { PriorityLevel, ThreadWorkflow } from "@t3tools/contracts";
+import type { PriorityLevel, ThreadWorkflow } from "@t3tools/contracts/settings";
 
 export const priorityColor = {
   P0: "text-red-500",

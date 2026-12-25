@@ -8,7 +8,10 @@ import {
 } from "@anthropic-ai/claude-agent-sdk";
 import * as NodeOS from "node:os";
 import { z } from "zod";
-import { Effect, FileSystem, Path, Schema } from "effect";
+import * as Effect from "effect/Effect";
+import * as FileSystem from "effect/FileSystem";
+import * as Path from "effect/Path";
+import * as Schema from "effect/Schema";
 
 const decodeConfig = Schema.decodeEffect(Schema.fromJsonString(Schema.Unknown));
 const names = ["betterstack", "plain", "langsmith"] as const;
@@ -128,7 +131,10 @@ export function integrationLoader(base: Servers, deferred: Servers) {
   };
 }
 
-export function integrationOptions(options: Options, deferred: Servers): Options {
+export function integrationOptions(
+  options: Options,
+  deferred: Servers,
+): Pick<Options, "settings" | "allowedTools" | "systemPrompt"> {
   const prompt = options.systemPrompt;
   if (
     typeof options.settings === "string" ||

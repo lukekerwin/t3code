@@ -117,7 +117,7 @@ it("distinguishes peer review from user review and keeps runtime requests visibl
   const now = "2026-12-20T15:00:00Z";
   const thread = makeThreadFixture();
   const peer = { status: "pr-review", manual: false } as const;
-  const view = (workflow: import("@t3tools/contracts").ThreadWorkflow) =>
+  const view = (workflow: import("@t3tools/contracts/settings").ThreadWorkflow) =>
     threadWorkView(thread, null, now, workflow);
   expect(view(peer)).toEqual({ view: "waiting", attention: false });
   expect(view({ ...peer, status: "review" })).toEqual({ view: "actionable", attention: true });

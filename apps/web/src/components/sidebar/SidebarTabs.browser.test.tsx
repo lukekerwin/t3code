@@ -5,7 +5,7 @@ import { render } from "../../../test/render";
 import { countTabAttention, type PriorityCounts } from "../../sidebarPriority";
 import { ToggleGroup } from "../ui/toggle-group";
 import { useState } from "react";
-import type { PriorityLevel } from "@t3tools/contracts";
+import type { PriorityLevel } from "@t3tools/contracts/settings";
 import { matchesPriority } from "../../sidebarPriority";
 import type { WorkFilter } from "../../sidebarTabs";
 import { SidebarPriorityFilter, SidebarPriorityTab, SidebarWorkFilter } from "./SidebarTabs";

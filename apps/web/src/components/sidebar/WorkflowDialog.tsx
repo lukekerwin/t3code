@@ -1,7 +1,8 @@
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useState } from "react";
 import { useGT } from "gt-react";
 import { effortLabels } from "../../sidebarTabs";
-import { ActionEffort, WorkflowStatus, type EnvironmentId } from "@t3tools/contracts";
+import { ActionEffort, WorkflowStatus } from "@t3tools/contracts/settings";
 import { useEnvironmentSettings, useUpdateEnvironmentSettings } from "../../hooks/useSettings";
 import { Dialog, DialogPopup, DialogTitle } from "../ui/dialog";
 import { Button } from "../ui/button";

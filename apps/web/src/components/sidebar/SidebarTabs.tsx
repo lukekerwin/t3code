@@ -8,9 +8,10 @@ import {
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
 import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
-import type { ContextMenuItem, EnvironmentId } from "@t3tools/contracts";
+import type { ContextMenuItem } from "@t3tools/contracts/ipc";
+import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
-import { PriorityLevel } from "@t3tools/contracts";
+import { PriorityLevel } from "@t3tools/contracts/settings";
 import {
   countTabAttention,
   matchesPriority,
