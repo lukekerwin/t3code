@@ -1898,6 +1898,17 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     expect(date.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
     expect(date.getBoundingClientRect().right).toBeGreaterThan(box.right - 24);
     expect(rank.getBoundingClientRect().height).toBeGreaterThan(35);
+    const logo = rank.nextElementSibling!.querySelector('[role="img"]')!;
+    const priority = logo.nextElementSibling!;
+    const title = screen
+      .getByText("Review the revised handoff and share any final feedback before the rollout")
+      .element();
+    const centerY = (el: Element) =>
+      el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
+    expect(Math.abs(centerY(logo) - centerY(title))).toBeLessThan(1);
+    expect(Math.abs(centerY(priority) - centerY(date))).toBeLessThan(2);
+    expect(logo.getBoundingClientRect().right).toBeLessThan(title.getBoundingClientRect().left);
+    expect(priority.textContent).toBe("P2");
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
   }
   expect(content()).toContain("Thread 2");

@@ -2438,22 +2438,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         >
           {compact && (
             <>
-              <div
+              <span
                 data-testid="queue-rank"
-                className="row-span-2 grid min-w-7 grid-rows-2 items-center gap-1 text-center text-xs tabular-nums"
+                className="row-span-2 flex min-w-7 items-center justify-center text-xs font-medium tabular-nums text-muted-foreground"
               >
-                <span className="font-medium text-muted-foreground">#{props.queuePosition}</span>
-                <span className={cn("font-semibold", priorityColor[priority?.level ?? "P2"])}>
+                #{props.queuePosition}
+              </span>
+              <div className="row-span-2 grid grid-rows-2 place-items-center gap-1">
+                <span
+                  role="img"
+                  aria-label={props.projectDisplayName ?? gt`Project`}
+                  className="flex size-5 items-center justify-center"
+                >
+                  {projectFavicon ?? props.projectDisplayName?.slice(0, 1)}
+                </span>
+                <span
+                  className={cn(
+                    "text-xs font-semibold tabular-nums",
+                    priorityColor[priority?.level ?? "P2"],
+                  )}
+                >
                   {priority?.level ?? "P2"}
                 </span>
               </div>
-              <span
-                className="row-span-2 flex items-center justify-center"
-                role="img"
-                aria-label={props.projectDisplayName ?? gt`Project`}
-              >
-                {projectFavicon ?? props.projectDisplayName?.slice(0, 1)}
-              </span>
             </>
           )}
           <div
