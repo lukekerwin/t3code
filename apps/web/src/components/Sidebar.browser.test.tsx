@@ -53,6 +53,7 @@ import { useThreadSelectionStore } from "../threadSelectionStore";
 import { useUiStateStore } from "../uiStateStore";
 import type { Project } from "../types";
 import Sidebar from "./Sidebar";
+import { DEFAULT_SIDEBAR_TABS, useQueueType } from "../sidebarTabs";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
 import { SortableThreadRow } from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
@@ -1803,4 +1804,59 @@ describe("sidebar thread project name", () => {
       .element(screen.getByRole("button", { name: "Thread 0, storefront" }))
       .toBeInTheDocument();
   });
+});
+
+it("keeps global positions when filtering, parking only quiet Assistant references", async () => {
+  using stack = new DisposableStack();
+  const previous = getClientSettings();
+  stack.defer(() => {
+    __setClientSettingsForTests(previous);
+    useQueueType.setState({ id: null });
+  });
+  const client = project("Clients");
+  const assistant = project("Assistant");
+  const threads = [
+    threadShell(client.id, 1),
+    { ...threadShell(client.id, 2), pinnedAt: "2026-01-02T00:00:00Z" },
+    threadShell(assistant.id, 3),
+    { ...threadShell(assistant.id, 4), hasPendingApprovals: true },
+  ];
+  __setClientSettingsForTests({
+    ...DEFAULT_CLIENT_SETTINGS,
+    sidebarTabs: DEFAULT_SIDEBAR_TABS.map((tab) => ({
+      ...tab,
+      folders: tab.folders.length ? ["/projects/Clients"] : [],
+    })),
+    sidebarThreadTabs: {
+      [scopedThreadKey(scopeThreadRef(client.environmentId, threads[1]!.id))]: "builds",
+    },
+  });
+  vi.mocked(useProjects).mockReturnValue([client, assistant]);
+  vi.mocked(useQuietThreadShells).mockReturnValue(threads);
+  vi.mocked(useServerConfigEnvironmentIds).mockReturnValue(new Set([client.environmentId]));
+  vi.mocked(readEnvironmentServerConfigLoaded).mockReturnValue(true);
+  stack.defer(() => {
+    vi.mocked(useQuietThreadShells).mockRestore();
+    vi.mocked(useProjects).mockRestore();
+    vi.mocked(useServerConfigEnvironmentIds).mockRestore();
+    vi.mocked(readEnvironmentServerConfigLoaded).mockRestore();
+  });
+  await using screen = await render(
+    <SidebarProvider>
+      <Sidebar routeReveal={{ observedKey: null, pendingKey: null }} />
+    </SidebarProvider>,
+  );
+  const content = () => screen.container.textContent;
+  expect(content()).toContain("Global queue · 3");
+  expect(content()).toContain("Background · 1");
+  expect(content()).not.toContain("Thread 3");
+  expect(content()).toContain("Thread 4");
+  await page.getByRole("combobox", { name: "Work type" }).selectOptions("builds");
+  expect(content()).toContain("#2");
+  expect(content()).toContain("Thread 2");
+  await vi.waitFor(() => expect(content()).not.toContain("Thread 1"));
+  await page.getByRole("button", { name: /Background · 1/ }).click();
+  expect(content()).toContain("Thread 3");
+  await page.getByRole("button", { name: /Global queue/ }).click();
+  expect(content()).toContain("Thread 1");
 });

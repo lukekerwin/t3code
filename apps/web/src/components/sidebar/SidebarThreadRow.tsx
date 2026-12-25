@@ -958,6 +958,7 @@ type SidebarThreadRowProps = {
   onRenameTitleChange: (title: string) => void;
   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
   onCancelRename: () => void;
+  queuePosition?: number | undefined;
   isRenaming: boolean;
   renamingTitle: string;
   onContextMenu: (
@@ -1487,6 +1488,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
+  const compact = props.queuePosition !== undefined && variant === "card" && !isRenaming;
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1546,7 +1548,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <span
           className={cn(
             "me-1 text-xs tabular-nums",
-            late ? "text-destructive" : "text-muted-foreground",
+            late && nextDate === delivery?.date ? "text-destructive" : "text-muted-foreground",
           )}
         >
           {nextDate === delivery?.date ? gt`Due` : gt`Target`}{" "}
@@ -1963,16 +1965,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           hasContent: (token) => nodeFor(token) !== null,
         },
   );
-  const middleFolds = resolvedLines.middle === null;
+  const middleFolds = !compact && resolvedLines.middle === null;
   const showAction = nextAction && (inFolderVariant || titleLine !== "bottom");
-  const bottomFolds = resolvedLines.bottom === null && !showAction;
+  const bottomFolds = compact || (resolvedLines.bottom === null && !showAction);
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
   // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
   // Read from the layout: agents folded in from another line join after it.
   const slotTime = props.layout.top.at(-1)?.id === "time" ? props.layout.top.at(-1) : undefined;
   const timeInStatusSlot = slotTime !== undefined;
   // A hidden time leaves the status in the corner, so a status never goes missing.
-  const statusInSlot = timeInStatusSlot || props.layout.hidden.some((token) => token.id === "time");
+  const statusInSlot =
+    compact || timeInStatusSlot || props.layout.hidden.some((token) => token.id === "time");
   const topTokens = tokensFor("top").filter((token) => token !== slotTime);
   // The pin sits after a leading project icon, where it sat before the line could be arranged.
   const leadingTopTokens = topTokens[0]?.id === "projectIcon" ? 1 : 0;
@@ -2373,12 +2376,33 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {draftIndicator}
-              {renderLine("top", topTokens.slice(0, leadingTopTokens))}
+              {props.queuePosition !== undefined && (
+                <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
+                  #{props.queuePosition}
+                </span>
+              )}
+              {!compact && renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
               {pinIndicator}
               {hostPressureIcon}
-              {renderLine("top", topTokens.slice(leadingTopTokens))}
+              {compact ? (
+                <>
+                  <span
+                    className={cn(
+                      "shrink-0 text-xs font-semibold",
+                      priorityColor[priority?.level ?? "P2"],
+                    )}
+                  >
+                    {priority?.level ?? "P2"}
+                  </span>
+                  <span dir="auto" className="truncate text-sm font-medium">
+                    {nextAction?.text ?? thread.title}
+                  </span>
+                </>
+              ) : (
+                renderLine("top", topTokens.slice(leadingTopTokens))
+              )}
             </div>
             {sortable?.isDragging ? (
               dragDestination
@@ -2489,7 +2513,47 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                   : "h-5 items-center",
               )}
             >
-              {titleLineItems}
+              {compact ? (
+                <>
+                  {projectFavicon}
+                  <span className="max-w-[40%] truncate text-xs text-secondary-label">
+                    {props.projectDisplayName}
+                  </span>
+                  {effort && (
+                    <span className="shrink-0 text-xs tabular-nums text-secondary-label">
+                      {nextAction?.effort === "under-2" ? "⚡" : ""}
+                      {effort}
+                    </span>
+                  )}
+                  {nextDate && (
+                    <span
+                      className={cn(
+                        "shrink-0 text-xs tabular-nums",
+                        late && nextDate === delivery?.date
+                          ? "text-destructive"
+                          : "text-muted-foreground",
+                      )}
+                    >
+                      {nextDate === delivery?.date ? gt`Due` : gt`Target`}{" "}
+                      {new Date(nextDate + "T00:00:00").toLocaleDateString(undefined, {
+                        month: "short",
+                        day: "numeric",
+                      })}
+                    </span>
+                  )}
+                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
+                    {nextAction ? thread.title : null}
+                  </span>
+                  {renderLine(
+                    "bottom",
+                    [...props.layout.top, ...props.layout.middle, ...props.layout.bottom].filter(
+                      (token) => token.id === "pullRequest" || token.id === "agents",
+                    ),
+                  )}
+                </>
+              ) : (
+                titleLineItems
+              )}
             </div>
           )}
           {metaLine}

@@ -8,13 +8,8 @@ import { useGT } from "gt-react";
 import { useEffect } from "react";
 import { useComposerDraftStore, type DraftId } from "../../composerDraftStore";
 import { useClientSettings } from "../../hooks/useSettings";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
-import {
-  ACTIVE_SIDEBAR_TAB_KEY,
-  ActiveSidebarTabSchema,
-  resolveProjectTabs,
-  resolveThreadTabId,
-} from "../../sidebarTabs";
+
+import { useQueueType, resolveProjectTabs, resolveThreadTabId } from "../../sidebarTabs";
 import { useServerConfigs } from "../../state/entities";
 import { Toggle, ToggleGroup } from "../ui/toggle-group";
 import { persistThreadTab } from "./SidebarTabs";
@@ -33,7 +28,7 @@ export function ThreadTabPicker(props: {
   const overrides = useClientSettings((settings) => settings.sidebarTabOverrides);
   const threadTabs = useClientSettings((settings) => settings.sidebarThreadTabs);
   const serverConfigs = useServerConfigs();
-  const [activeTabId] = useLocalStorage(ACTIVE_SIDEBAR_TAB_KEY, null, ActiveSidebarTabSchema);
+  const activeTabId = useQueueType((state) => state.id);
   const { draftId, project } = props;
   // The draft already holds the id its thread is created with, so the pick carries over on send.
   const threadKey = useComposerDraftStore((store) => {

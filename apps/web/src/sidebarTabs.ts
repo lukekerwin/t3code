@@ -6,7 +6,7 @@ import {
   resolveThreadListRowStatus,
 } from "@t3tools/client-runtime/state/thread-status";
 import { isSameOrInsideProjectPath } from "@t3tools/shared/path";
-import * as Schema from "effect/Schema";
+import { create } from "zustand";
 import type { SidebarProjectSnapshot } from "./sidebarProjectGrouping";
 import type { SidebarThreadSummary } from "./types";
 
@@ -16,9 +16,8 @@ export const DEFAULT_SIDEBAR_TABS: ReadonlyArray<SidebarTab> = [
   { id: "communication", name: "Communication", folders: [], pickOnly: false },
 ];
 
-/** Shared by the sidebar strip and the new-thread picker, which defaults to the open tab. */
-export const ACTIVE_SIDEBAR_TAB_KEY = "t3code:sidebar-active-tab";
-export const ActiveSidebarTabSchema = Schema.NullOr(Schema.String);
+// Session only. A previous visit to Issues must never scope a new day's queue.
+export const useQueueType = create<{ id: string | null }>(() => ({ id: null }));
 
 function expandTabFolder(folder: string, homeDirectory: string | undefined): string | null {
   const trimmed = folder.trim();

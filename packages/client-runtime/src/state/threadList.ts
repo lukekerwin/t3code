@@ -576,3 +576,35 @@ export function resolveOlderSettledScopes(input: {
 }
 
 export * from "./threadListLayout.ts";
+
+// Compute positions over the whole actionable inventory, before any local sidebar filters.
+export function globalQueuePositions(
+  rows: ReadonlyArray<{ key: string; score: number; createdAt: string }>,
+) {
+  return new Map(
+    [...rows]
+      .sort(
+        (a, b) =>
+          a.score - b.score ||
+          Date.parse(a.createdAt) - Date.parse(b.createdAt) ||
+          a.key.localeCompare(b.key),
+      )
+      .map(({ key }, index) => [key, index + 1]),
+  );
+}
+
+export function isBackgroundReference(input: {
+  assistant: boolean;
+  attention: boolean;
+  assigned: boolean;
+  hasAction: boolean;
+  view: string;
+}) {
+  return (
+    input.assistant &&
+    input.view === "actionable" &&
+    !input.attention &&
+    !input.assigned &&
+    !input.hasAction
+  );
+}

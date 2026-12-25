@@ -7,7 +7,11 @@ import {
   scopeThreadRef,
 } from "@t3tools/client-runtime/environment";
 import type { EnvironmentServerConfig } from "@t3tools/client-runtime/connection";
-import { filterVisibleThreadListThreads } from "@t3tools/client-runtime/state/thread-list";
+import {
+  globalQueuePositions,
+  isBackgroundReference,
+  filterVisibleThreadListThreads,
+} from "@t3tools/client-runtime/state/thread-list";
 import type { ContextMenuItem } from "@t3tools/contracts/ipc";
 import type { EnvironmentId } from "@t3tools/contracts/baseSchemas";
 import { useGT } from "gt-react";
@@ -24,17 +28,16 @@ import {
 import { persistPriority } from "../../hooks/useSettings";
 import { WorkflowDialog } from "./WorkflowDialog";
 import { useNowAfterDeadlines } from "../../hooks/useDeadline";
-import { useEffect, useRef, useState } from "react";
+import { useState } from "react";
 import {
   persistServerThreadTab,
   persistClientSettingsUpdate,
   useClientSettings,
 } from "../../hooks/useSettings";
-import { useLocalStorage } from "../../hooks/useLocalStorage";
+
 import type { SidebarProjectSnapshot } from "../../sidebarProjectGrouping";
 import {
-  ACTIVE_SIDEBAR_TAB_KEY,
-  ActiveSidebarTabSchema,
+  useQueueType,
   assignSidebarTabs,
   intersectTabScope,
   resolveThreadTabId,
@@ -54,46 +57,30 @@ import { Toggle, ToggleGroup } from "../ui/toggle-group";
 
 import { Tooltip, TooltipPopup, TooltipTrigger } from "../ui/tooltip";
 
-export function SidebarPriorityTab({
-  id,
-  name,
-  counts,
+export function QueueTypeFilter({
+  tabs,
+  value,
+  onChange,
 }: {
-  id: string;
-  name: string;
-  counts: PriorityCounts | undefined;
+  tabs: ReadonlyArray<{ id: string; name: string }>;
+  value: string | null;
+  onChange: (id: string | null) => void;
 }) {
   const gt = useGT();
-  const levels = PriorityLevel.literals;
-  const total = levels.reduce((sum, level) => sum + (counts?.[level] ?? 0), 0);
-  const labels = { P0: gt`Urgent`, P1: gt`High`, P2: gt`Normal`, P3: gt`Low` };
-  const summary = gt`${{ tab: name }}, ${{ count: total }} need you`;
-  const details = levels.map((level) => level + " " + labels[level] + " " + (counts?.[level] ?? 0));
-  const tab = (
-    <Toggle
-      value={id}
-      data-testid="sidebar-tab"
-      className="min-w-0 overflow-hidden"
-      aria-label={total ? [summary, ...details].join(", ") : name}
-    >
-      <span className="truncate text-xs">{name}</span>
-    </Toggle>
-  );
   return (
-    <Tooltip disabled={!total}>
-      <TooltipTrigger render={tab} />
-      <TooltipPopup side="bottom">
-        <div className="mb-1 font-medium">{summary}</div>
-        {levels.map((level) => (
-          <div key={level} className="flex justify-between gap-4 tabular-nums">
-            <span>
-              <span className={priorityColor[level]}>{level}</span> {labels[level]}
-            </span>
-            <span>{counts?.[level] ?? 0}</span>
-          </div>
-        ))}
-      </TooltipPopup>
-    </Tooltip>
+    <select
+      aria-label={gt`Work type`}
+      className="h-7 min-w-0 max-w-[40%] truncate rounded-md bg-muted/50 px-1 text-xs text-foreground"
+      value={value ?? ""}
+      onChange={(event) => onChange(event.currentTarget.value || null)}
+    >
+      <option value="">{gt`All types`}</option>
+      {tabs.map((tab) => (
+        <option key={tab.id} value={tab.id}>
+          {tab.name}
+        </option>
+      ))}
+    </select>
   );
 }
 
@@ -139,7 +126,7 @@ export function SidebarWorkFilter({
   value,
   onChange,
 }: {
-  value: WorkFilter;
+  value: WorkFilter | "background";
   onChange: (value: WorkFilter) => void;
 }) {
   const gt = useGT();
@@ -209,17 +196,13 @@ export function persistThreadTab(
   })).catch((error) => console.error("Failed to move thread to tab", error));
 }
 
-/**
- * Sidebar tabs narrow every section (pinned included) to the threads in the active tab. A thread
- * sits in the tab it picked, else its project's home tab, so one project can span tabs.
- * Returns pass-throughs when no tabs are configured, so the sidebar behaves as upstream.
- */
+// Keep the original assignments for agents and creation, with one cross-type queue.
 export function useSidebarTabs(input: {
   readonly projectGroups: ReadonlyArray<SidebarProjectSnapshot>;
   readonly threads: ReadonlyArray<SidebarThreadSummary>;
   readonly serverConfigs: ReadonlyMap<EnvironmentId, EnvironmentServerConfig>;
   readonly delegatedUnderParent: ReadonlySet<string>;
-  readonly routeThreadKey: string | null;
+
   readonly clearProjectScope: () => void;
 }) {
   const gt = useGT();
@@ -227,11 +210,10 @@ export function useSidebarTabs(input: {
   const overrides = useClientSettings((settings) => settings.sidebarTabOverrides);
   const threadTabs = useClientSettings((settings) => settings.sidebarThreadTabs);
   const lastVisitedAtById = useUiStateStore((state) => state.threadLastVisitedAtById);
-  const [storedTabId, setStoredTabId] = useLocalStorage(
-    ACTIVE_SIDEBAR_TAB_KEY,
-    null,
-    ActiveSidebarTabSchema,
-  );
+  const storedTabId = useQueueType((state) => state.id);
+  const [background, setBackground] = useState(false);
+  const references = new Set<string>();
+  const candidates: { key: string; score: number; createdAt: string }[] = [];
   const enabled = tabs.length > 0;
   const [selectedPriority, setSelectedPriority] = useState<PriorityLevel | null>(null);
   const [selectedWork, setSelectedWork] = useState<WorkFilter>("actionable");
@@ -239,7 +221,7 @@ export function useSidebarTabs(input: {
   const workViews = new Map<string, Exclude<WorkFilter, "quick">>();
   const quickWins = new Set<string>();
   const priorityFilter = enabled ? selectedPriority : null;
-  const activeTabId = tabs.find((tab) => tab.id === storedTabId)?.id ?? tabs[0]?.id ?? null;
+  const activeTabId = tabs.find((tab) => tab.id === storedTabId)?.id ?? null;
 
   const assignment = assignSidebarTabs({
     tabs,
@@ -295,7 +277,13 @@ export function useSidebarTabs(input: {
   const members = focus
     ? new Set(focus.memberProjectRefs.map((ref) => `${ref.environmentId}:${ref.projectId}`))
     : null;
-  const acrossTabs = !!focus || replies;
+  const assistantProjects = new Set(
+    input.projectGroups
+      .filter((group) => /(?:^|[/\\])Assistant[/\\]?$/i.test(group.workspaceRoot))
+      .flatMap((group) =>
+        group.memberProjectRefs.map((ref) => ref.environmentId + ":" + ref.projectId),
+      ),
+  );
   const included = new Set<string>();
   const totals = new Map<string, PriorityCounts>();
   const [editing, setEditing] = useState<TabThread | null>(null);
@@ -332,15 +320,15 @@ export function useSidebarTabs(input: {
   const needsYou = new Set<string>();
   const priorityFor = (thread: TabThread) =>
     input.serverConfigs.get(thread.environmentId)?.settings.threadPriorities?.[thread.id];
-  const attentionByTab = new Map<string, PriorityCounts>();
+
   // Projects listed in the active tab: those it is a choice for, plus any whose thread moved in.
   const activeTabProjectKeys = new Set<string>();
   for (const [memberKey, projectTabs] of assignment.projectTabsByMemberKey) {
-    if (acrossTabs || (activeTabId !== null && projectTabs.choiceTabIds.includes(activeTabId))) {
+    if (activeTabId === null || projectTabs.choiceTabIds.includes(activeTabId)) {
       activeTabProjectKeys.add(memberKey);
     }
   }
-  let routeTabId: string | null = null;
+
   if (enabled) {
     for (const thread of filterVisibleThreadListThreads(input.threads, {
       delegatedUnderParent: input.delegatedUnderParent,
@@ -348,7 +336,7 @@ export function useSidebarTabs(input: {
       const tabId = threadTabId(thread);
 
       const key = threadKeyOf(thread);
-      if (key === input.routeThreadKey) routeTabId = tabId;
+
       if (tabId === activeTabId)
         activeTabProjectKeys.add(`${thread.environmentId}:${thread.projectId}`);
       const lastVisitedAt = resolveThreadLastVisitedAt(
@@ -376,49 +364,51 @@ export function useSidebarTabs(input: {
         `${thread.environmentId}:${thread.projectId}`,
         priorityFor(thread)?.level === "P0" && (view === "actionable" || view === "send"),
       );
+      const level = priorityFor(thread)?.level;
+      const reference = isBackgroundReference({
+        assistant: assistantProjects.has(thread.environmentId + ":" + thread.projectId),
+        view,
+        attention: actionable,
+        assigned: !!level || !!workflow || !!dateFor(thread),
+        hasAction: !!handoff,
+      });
+      const eligible = !reference && matchesWorkFilter("actionable", view, false);
+      if (actionable) needsYou.add(key);
+      const settings = input.serverConfigs.get(thread.environmentId)?.settings;
+      const score =
+        priorityRank(level, workflow, actionable, now) +
+        executionRank(
+          priorityFor(thread)?.reason,
+          settings?.threadDueDates?.[thread.id]?.date,
+          settings?.threadTargets?.[thread.id]?.date,
+          now,
+          quickWins.has(key),
+          view === "send",
+        );
+      ranks.set(key, score);
+      if (eligible) candidates.push({ key, score, createdAt: thread.createdAt });
+      if (reference) references.add(key);
       if (
-        acrossTabs &&
         inFocus &&
-        (!replies || communicationNeeded(view, handoff?.text)) &&
-        (!replies || thread.settledOverride !== "settled")
+        (activeTabId === null || tabId === null || tabId === activeTabId) &&
+        (!replies ||
+          (communicationNeeded(view, handoff?.text) && thread.settledOverride !== "settled"))
       ) {
         included.add(key);
-        if (actionable) countTabAttention(totals, "all", priorityFor(thread)?.level);
-      }
-      if (tabId === null) continue;
-      const level = priorityFor(thread)?.level;
-      if (acrossTabs || tabId === activeTabId) {
-        const settings = input.serverConfigs.get(thread.environmentId)?.settings;
-        ranks.set(
-          key,
-          priorityRank(level, workflow, actionable, now) +
-            executionRank(
-              priorityFor(thread)?.reason,
-              settings?.threadDueDates?.[thread.id]?.date,
-              settings?.threadTargets?.[thread.id]?.date,
-              now,
-              quickWins.has(key),
-              view === "send",
-            ),
-        );
-      }
-      if (actionable) {
-        needsYou.add(key);
-        countTabAttention(attentionByTab, tabId, level);
+        if (eligible) countTabAttention(totals, "all", level);
       }
     }
   }
-
-  // Opening a thread from another tab (a notification, link or the palette) switches to its
-  // tab once, so the open thread is listed; switching tabs afterwards stays put.
-  const lastRouteKey = useRef(input.routeThreadKey);
-  // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- follows route navigation (an external source) into the persisted active tab
-  useEffect(() => {
-    if (lastRouteKey.current === input.routeThreadKey) return;
-    lastRouteKey.current = input.routeThreadKey;
-    if (!acrossTabs && routeTabId !== null && routeTabId !== activeTabId)
-      setStoredTabId(routeTabId);
-  }, [lastRouteKey, input.routeThreadKey, routeTabId, activeTabId, setStoredTabId, acrossTabs]);
+  const positions = globalQueuePositions(candidates);
+  const resetQueue = () => {
+    setFocusKey("");
+    setReplies(false);
+    setBackground(false);
+    setSelectedWork("actionable");
+    setSelectedPriority(null);
+    useQueueType.setState({ id: null });
+    input.clearProjectScope();
+  };
 
   const setGroupTab = (group: SidebarProjectSnapshot, tabId: string) => {
     void persistClientSettingsUpdate((current) => ({
@@ -455,19 +445,30 @@ export function useSidebarTabs(input: {
     priorityFilter,
     workFilter,
     needsYou: (thread: TabThread) => needsYou.has(threadKeyOf(thread)),
-    rank: enabled ? (thread: TabThread) => ranks.get(threadKeyOf(thread)) ?? 2 : null,
+    positions,
+    rank: enabled
+      ? (thread: TabThread) =>
+          positions.get(threadKeyOf(thread)) ??
+          positions.size + 1 + (ranks.get(threadKeyOf(thread)) ?? 2)
+      : null,
     narrowScope: (scope: ReadonlySet<string> | null) =>
-      enabled ? intersectTabScope(scope, activeTabProjectKeys) : scope,
+      enabled && activeTabId !== null ? intersectTabScope(scope, activeTabProjectKeys) : scope,
     filterThreads: <T extends TabThread>(threads: ReadonlyArray<T>): ReadonlyArray<T> =>
       enabled
         ? threads.filter((thread) => {
             const key = threadKeyOf(thread);
+            if (background)
+              return (
+                references.has(key) &&
+                included.has(key) &&
+                matchesPriority(priorityFilter, priorityFor(thread)?.level)
+              );
+            if (workFilter !== "all" && references.has(key)) return false;
             if (!matchesWorkFilter(workFilter, workViews.get(key), quickWins.has(key)))
               return false;
             if (priorityFilter && !matchesPriority(priorityFilter, priorityFor(thread)?.level))
               return false;
-            const tabId = threadTabId(thread);
-            return acrossTabs ? included.has(key) : tabId === null || tabId === activeTabId;
+            return included.has(key);
           })
         : threads,
     includesGroup: (group: SidebarProjectSnapshot) =>
@@ -536,69 +537,75 @@ export function useSidebarTabs(input: {
     strip: enabled ? (
       <>
         {editing && <WorkflowDialog thread={editing} close={() => setEditing(null)} />}
-        <ToggleGroup
-          aria-label={gt`Sidebar tabs`}
-          size="compact"
-          className="mx-2 mb-1 w-[calc(100%-1rem)] *:flex-auto"
-          value={acrossTabs || activeTabId === null ? [] : [activeTabId]}
-          onValueChange={(next) => {
-            const value = next[0];
-            if (value !== undefined) {
-              setReplies(false);
-              setFocusKey("");
-              setStoredTabId(value);
-            }
-          }}
-        >
-          {tabs.map((tab) => (
-            <SidebarPriorityTab
-              key={tab.id}
-              id={tab.id}
-              name={tab.name}
-              counts={attentionByTab.get(tab.id)}
-            />
-          ))}
-        </ToggleGroup>
         <div className="mx-2 mb-1 flex items-center gap-1 text-xs">
           <AccountFocus
             accounts={accountRows}
             value={focus?.projectKey ?? ""}
             onChange={(key) => {
               if (key) input.clearProjectScope();
+              setBackground(false);
               setFocusKey(key);
               setSelectedPriority(null);
               setSelectedWork("actionable");
             }}
           />
+          <QueueTypeFilter
+            tabs={tabs}
+            value={activeTabId}
+            onChange={(id) => {
+              setBackground(false);
+              useQueueType.setState({ id });
+            }}
+          />
           <button
             type="button"
             aria-pressed={replies}
-            aria-description={gt`Messages and approvals across tabs`}
+            aria-description={gt`Messages and approvals`}
             className="h-6 rounded-md px-2 text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
             onClick={() => {
+              setBackground(false);
               setReplies(!replies);
               setSelectedWork("actionable");
             }}
           >{gt`Replies`}</button>
         </div>
         <SidebarPriorityFilter
-          counts={
-            acrossTabs
-              ? totals.get("all")
-              : activeTabId
-                ? attentionByTab.get(activeTabId)
-                : undefined
-          }
+          counts={totals.get("all")}
           value={priorityFilter}
           onChange={setSelectedPriority}
         />
         <SidebarWorkFilter
-          value={workFilter}
+          value={background ? "background" : workFilter}
           onChange={(value) => {
+            setBackground(false);
             if (value === "waiting" || value === "all") setReplies(false);
             setSelectedWork(value);
           }}
         />
+        <div className="mx-3 mb-1 flex items-center justify-between text-xs text-muted-foreground">
+          <button type="button" className="hover:text-foreground" onClick={resetQueue}>
+            {gt`Global queue`} · {positions.size}
+            {focus ||
+            replies ||
+            activeTabId ||
+            priorityFilter ||
+            background ||
+            workFilter !== "actionable"
+              ? " · " + gt`Reset`
+              : ""}
+          </button>
+          <button
+            type="button"
+            aria-pressed={background}
+            className="rounded px-1.5 py-0.5 hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
+            onClick={() => {
+              resetQueue();
+              setBackground(!background);
+            }}
+          >
+            {gt`Background`} · {references.size}
+          </button>
+        </div>
       </>
     ) : null,
   };

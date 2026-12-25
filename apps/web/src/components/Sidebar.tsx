@@ -537,6 +537,7 @@ function routeThreadOnly(
 // Separate hooks cache maps independently of later Sidebar hooks and preserve dnd-kit inputs.
 function useSidebarThreads(input: {
   readonly needsYou: (thread: EnvironmentThreadShell) => boolean;
+  readonly mergePins: boolean;
   readonly rank: ((thread: EnvironmentThreadShell) => number) | null;
   readonly projectScopeKey: string | null;
   readonly scopedProjectKeys: ReadonlySet<string> | null;
@@ -618,10 +619,15 @@ function useSidebarThreads(input: {
     clockKey: `${snoozeWakeClock}:${inboxReturnsVersion}`,
   });
 
-  const { pinnedThreads, workingThreads, snoozedThreads, settledThreads } = partition;
+  const { workingThreads, snoozedThreads, settledThreads } = partition;
+  // Pins retain their saved order in All. In the execution queue priority takes precedence.
+  const pinnedThreads = input.mergePins ? EMPTY_THREADS : partition.pinnedThreads;
+  const queue = input.mergePins
+    ? [...partition.pinnedThreads, ...partition.activeThreads]
+    : partition.activeThreads;
   const rank = input.rank;
   const activeThreads = rank
-    ? partition.activeThreads.toSorted(
+    ? queue.toSorted(
         (a, b) => rank(a) - rank(b) || Date.parse(a.createdAt) - Date.parse(b.createdAt),
       )
     : partition.activeThreads;
@@ -710,6 +716,7 @@ function useSidebarThreads(input: {
   }
   return {
     ...partition,
+    pinnedThreads,
     activeThreads,
     workingShelfEnabled,
     threads,
@@ -1382,7 +1389,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     threads,
     serverConfigs: useServerConfigs(),
     delegatedUnderParent,
-    routeThreadKey,
   });
   const scopedProjectKeys = sidebarTabs.narrowScope(resolvedProjectKeys);
   const searchEnvironmentLabels =
@@ -1540,6 +1546,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     pinnedKeys,
     activeKeys,
   } = useSidebarThreads({
+    mergePins: sidebarTabs.enabled && !boringSidebarEnabled && sidebarTabs.workFilter !== "all",
     rank: sidebarTabs.rank,
     needsYou: sidebarTabs.needsYou,
     projectScopeKey,
@@ -4125,6 +4132,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       return (
                         <MemoSortableThreadRow
                           key={threadKey}
+                          queuePosition={sidebarTabs.positions.get(threadKey)}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
                           sortableDisabled={

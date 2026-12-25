@@ -3,64 +3,35 @@ import { page } from "vite-plus/test/browser";
 import "~/index.css";
 import { render } from "../../../test/render";
 import { countTabAttention, type PriorityCounts } from "../../sidebarPriority";
-import { ToggleGroup } from "../ui/toggle-group";
+
 import { useState } from "react";
 import type { PriorityLevel } from "@t3tools/contracts/settings";
 import { matchesPriority } from "../../sidebarPriority";
 import type { WorkFilter } from "../../sidebarTabs";
-import { SidebarPriorityFilter, SidebarPriorityTab, SidebarWorkFilter } from "./SidebarTabs";
+import { SidebarPriorityFilter, QueueTypeFilter, SidebarWorkFilter } from "./SidebarTabs";
 
-it("shows nonzero counts in priority order, including default P2, without breaking tab selection", async () => {
+it("defaults to the global queue and can return to it after filtering by type", async () => {
   const counts = new Map<string, PriorityCounts>();
-  countTabAttention(counts, "builds", "P1");
-  countTabAttention(counts, "issues", "P3");
-  countTabAttention(counts, "issues");
-  countTabAttention(counts, "issues", "P0");
+  countTabAttention(counts, "all", "P0");
+  countTabAttention(counts, "all");
   countTabAttention(counts, "issues", "P0");
   function Strip() {
-    const [tab, setTab] = useState("builds");
+    const [tab, setTab] = useState<string | null>(null);
     return (
       <div style={{ width: 320 }}>
-        <ToggleGroup
-          size="compact"
-          className="w-full *:flex-auto"
-          value={[tab]}
-          onValueChange={([id]) => {
-            if (id) setTab(id);
-          }}
-        >
-          {["Builds", "Issues", "Communication"].map((name) => (
-            <SidebarPriorityTab
-              key={name}
-              name={name}
-              id={name.toLowerCase()}
-              counts={counts.get(name.toLowerCase())}
-            />
-          ))}
-        </ToggleGroup>
-        <SidebarPriorityFilter counts={counts.get(tab)} value={null} onChange={() => {}} />
+        <QueueTypeFilter tabs={[{ id: "issues", name: "Issues" }]} value={tab} onChange={setTab} />
+        <SidebarPriorityFilter counts={counts.get(tab ?? "all")} value={null} onChange={() => {}} />
       </div>
     );
   }
   await using screen = await render(<Strip />);
-  const issues = page.getByRole("button", { name: /Issues, 4 need you/ });
-  expect(issues.element().textContent).toBe("Issues");
-  const level = (n: number) =>
-    page.getByRole("button", { name: new RegExp("^P" + n) }).element().textContent;
-  expect(level(1)).toBe("P1(1)");
-  await expect
-    .element(page.getByRole("button", { name: "Communication" }))
-    .toHaveTextContent("Communication");
-  const group = screen.container.querySelector('[data-slot="toggle-group"]')!;
-  expect(group.scrollWidth).toBeLessThanOrEqual(group.clientWidth);
-  for (const tab of group.querySelectorAll("button")) {
-    expect(tab.scrollWidth).toBeLessThanOrEqual(tab.clientWidth + 1);
-  }
-  await issues.click();
-  expect([0, 1, 2, 3].map(level)).toEqual(["P0(2)", "P1", "P2(1)", "P3(1)"]);
-  await expect.element(issues).toHaveAttribute("aria-pressed", "true");
-  await page.getByRole("button", { name: /Builds/ }).hover();
-  await expect.element(page.getByText("Builds, 1 need you", { exact: true })).toBeVisible();
+  const select = page.getByRole("combobox", { name: "Work type" });
+  await expect.element(select).toHaveValue("");
+  expect(screen.container.textContent).toContain("P2(1)");
+  await select.selectOptions("issues");
+  expect(screen.container.textContent).not.toContain("P2(1)");
+  await select.selectOptions("");
+  expect(screen.container.textContent).toContain("P2(1)");
 });
 
 it("isolates one level, defaults unset priorities to P2 and clears with All or a second click", async () => {

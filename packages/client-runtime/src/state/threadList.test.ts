@@ -2,7 +2,7 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
-import { partitionThreadList } from "./threadList.ts";
+import { globalQueuePositions, isBackgroundReference, partitionThreadList } from "./threadList.ts";
 
 function shell(id: string, snoozedUntil: string | null): EnvironmentThreadShell {
   const thread: Partial<EnvironmentThreadShell> = {
@@ -42,4 +42,39 @@ describe("partitionThreadList", () => {
       "late",
     ]);
   });
+});
+
+it("preserves global positions across filtered subsets and breaks ties consistently", () => {
+  const rows = ["c", "b", "a"].map((key) => ({
+    key,
+    score: key === "c" ? 0 : 1,
+    createdAt: "2026-12-25",
+  }));
+  const positions = globalQueuePositions(rows);
+  expect([...positions]).toEqual([
+    ["c", 1],
+    ["a", 2],
+    ["b", 3],
+  ]);
+  expect(globalQueuePositions(rows.reverse()).get("b")).toBe(3);
+});
+it("only parks quiet Assistant references and releases them on new attention", () => {
+  const ref = {
+    assistant: true,
+    attention: false,
+    hasAction: false,
+    assigned: false,
+    view: "actionable",
+  };
+  expect(isBackgroundReference(ref)).toBe(true);
+  for (const change of [
+    { assistant: false },
+    { attention: true },
+    { assigned: true },
+    { hasAction: true },
+    { view: "send" },
+    { view: "waiting" },
+    { view: "all" },
+  ])
+    expect(isBackgroundReference({ ...ref, ...change })).toBe(false);
 });
