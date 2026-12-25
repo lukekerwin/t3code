@@ -392,7 +392,11 @@ export function useSidebarTabs(input: {
         inFocus &&
         (activeTabId === null || tabId === null || tabId === activeTabId) &&
         (!replies ||
-          (communicationNeeded(view, handoff?.text) && thread.settledOverride !== "settled"))
+          (communicationNeeded(
+            view,
+            handoff ? [handoff.text, handoff.detail].join(" ") : undefined,
+          ) &&
+            thread.settledOverride !== "settled"))
       ) {
         included.add(key);
         if (eligible) countTabAttention(totals, "all", level);

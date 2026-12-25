@@ -83,7 +83,14 @@ export function WorkflowDialog({
                   ? {
                       threadNextActions: {
                         [thread.id]: text
-                          ? { text, effort, updatedAt: new Date().toISOString() }
+                          ? {
+                              text,
+                              effort,
+                              ...(text === action?.text && action.detail
+                                ? { detail: action.detail }
+                                : {}),
+                              updatedAt: new Date().toISOString(),
+                            }
                           : null,
                       },
                     }

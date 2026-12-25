@@ -343,7 +343,9 @@ export function QueueDateBadge({ date, delivery }: { date: string; delivery: boo
       className={cn(
         "inline-flex shrink-0 items-center rounded px-1.5 text-2xs leading-4 font-medium tabular-nums",
         past
-          ? "bg-destructive/10 text-destructive"
+          ? delivery
+            ? "bg-destructive/15 text-destructive"
+            : "bg-destructive/5 text-destructive"
           : started
             ? "bg-warning/10 text-warning-foreground"
             : "bg-success/10 text-success-foreground",
@@ -400,6 +402,11 @@ export function HandoffDetails({
           <div className="text-sm leading-snug font-medium text-foreground" dir="auto">
             {action.text}
           </div>
+          {action.detail && action.detail !== action.text && (
+            <div className="mt-1 text-xs leading-relaxed text-muted-foreground" dir="auto">
+              {action.detail}
+            </div>
+          )}
         </div>
       )}
       <dl className="grid gap-2 empty:hidden">
@@ -825,7 +832,7 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
 const WORKFLOW_BADGES = {
   backlog: { icon: "working", className: "text-muted-foreground" },
   working: { icon: "working", className: "text-info-foreground" },
-  input: { icon: "input", className: "text-warning-foreground" },
+  input: { icon: "input", className: "text-indigo-600 dark:text-indigo-300" },
   meeting: { icon: "waiting", className: "text-sky-500" },
   "pr-review": { icon: "waiting", className: "text-amber-500" },
   send: { icon: "send", className: "text-sky-500" },
@@ -884,8 +891,7 @@ export function resolveThreadStatusPresentation(
     : input.status === "waiting"
       ? {
           label: gt({ context: "thread status" })`Waiting`,
-          icon: "waiting" as const,
-          className: "text-muted-foreground",
+          ...WORKFLOW_BADGES.waiting,
         }
       : input.status === "approval"
         ? {
@@ -896,8 +902,7 @@ export function resolveThreadStatusPresentation(
         : input.status === "input"
           ? {
               label: gt({ context: "thread status: needs user input" })`Input`,
-              icon: "input" as const,
-              className: "text-indigo-600 dark:text-indigo-300",
+              ...WORKFLOW_BADGES.input,
             }
           : input.status === "action"
             ? {
@@ -1311,7 +1316,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               })
             : workflowLabels(gt)[workflow.status],
         ...WORKFLOW_BADGES[workflow.status],
-        ...(due ? { icon: "woke" as const, className: "text-warning-foreground" } : {}),
+        ...(due ? { icon: "woke" as const } : {}),
       }
     : runtimeBadge;
   const shouldRecede =

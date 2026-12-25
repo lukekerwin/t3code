@@ -1616,6 +1616,7 @@ export const HandoffFacts = Schema.Struct({
   startBy: Schema.optionalKey(HandoffTime),
 });
 export const NextActionInput = Schema.Struct({
+  detail: Schema.optionalKey(WorkflowReason.check(Schema.isPattern(/^[^\r\n]+$/))),
   facts: Schema.optionalKey(HandoffFacts),
   text: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^[^\r\n]+$/)),
   effort: Schema.NullOr(ActionEffort),

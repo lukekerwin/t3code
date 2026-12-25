@@ -509,7 +509,12 @@ it.effect(
         outcome: "unblock",
         evidence: "Customer requested a launch check",
       } as const;
-      const action = { text: "Approve a test", effort: "under-2" as const, facts };
+      const action = {
+        text: "Approve a test",
+        detail: "Run the small batch before the full suite.",
+        effort: "under-2" as const,
+        facts,
+      };
       const set = (
         expectedUpdatedAt: string | null,
         next:

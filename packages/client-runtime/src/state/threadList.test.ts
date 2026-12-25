@@ -85,6 +85,8 @@ it("only parks quiet Assistant references and releases them on new attention", (
 });
 
 it("strips only recognized source and exact account prefixes from queue topics", () => {
+  expect(queueTopic("[Prep] Client: onboarding kickoff", "Client")).toBe("Onboarding kickoff");
+  expect(queueTopic("i360 workflow", null)).toBe("i360 workflow");
   expect(queueTopic("[Build] SageHome: RCS + scheduler", "SageHome")).toBe("RCS + scheduler");
   expect(queueTopic("[Slack] Long Home | Reply", "Long Home")).toBe("Reply");
   expect(queueTopic("Long Home Services: Reply", "Long Home")).toBe("Long Home Services: Reply");

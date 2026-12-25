@@ -613,15 +613,21 @@ export function isBackgroundReference(input: {
 export function queueTopic(title: string, account: string | null) {
   const topic = title
     .replace(
-      /^\[(?:Slack|Linear|Granola|Build|Issue|Gmail|Email|KB|Other|Plain|Salesforce)\]\s+/i,
+      /^\[(?:Slack|Linear|Granola|Grain|Prep|Build|Issue|Gmail|Email|KB|Other|Plain|Salesforce)\]\s+/i,
       "",
     )
     .trim();
   const name = account?.trim();
-  if (!name || topic.slice(0, name.length).toLowerCase() !== name.toLowerCase())
-    return topic || title;
-  const suffix = topic.slice(name.length);
-  return /^\s*(?:[:|–—]|-\s)/.test(suffix)
-    ? suffix.replace(/^\s*[:|–—-]\s*/, "").trim() || topic
-    : topic;
+  const suffix =
+    name && topic.slice(0, name.length).toLowerCase() === name.toLowerCase()
+      ? topic.slice(name.length)
+      : "";
+  const value =
+    (/^\s*(?:[:|–—]|-\s)/.test(suffix) ? suffix.replace(/^\s*[:|–—-]\s*/, "").trim() : "") ||
+    topic ||
+    title;
+  // Keep mixed-case products and identifiers such as i360 and eBay.
+  return /^[a-z]+(?:\s|$|[.,:!?])/.test(value)
+    ? value.charAt(0).toUpperCase() + value.slice(1)
+    : value;
 }

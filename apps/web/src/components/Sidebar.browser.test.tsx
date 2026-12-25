@@ -1930,7 +1930,8 @@ it("separates the next action, priority, date and follow-up in a narrow thread c
     <div style={{ width: 268 }}>
       <HandoffDetails
         action={{
-          text: "Follow up with Chris on Slack for the onboarding date",
+          text: "Follow up with Chris on Slack",
+          detail: "Confirm the onboarding date before booking.",
           effort: "under-2",
           updatedAt: "2026-12-22T12:00Z",
         }}
@@ -1955,6 +1956,7 @@ it("separates the next action, priority, date and follow-up in a narrow thread c
   ]);
   expect(root.textContent).toContain("<2m");
   expect(root.textContent).toContain("Follow up with Chris");
+  expect(root.textContent).toContain("Confirm the onboarding date before booking.");
   expect(root.textContent).not.toContain("Due date");
 });
 
@@ -1968,5 +1970,9 @@ it("changes a zero-padded queue badge at each local midnight without remounting"
   await act(() => vi.advanceTimersByTime(1000));
   expect(badge.className).toContain("bg-warning");
   await act(() => vi.advanceTimersByTime(86400000));
-  expect(badge.className).toContain("bg-destructive");
+  expect(badge.className).toContain("bg-destructive/15");
+  await using target = await render(<QueueDateBadge date="2027-01-05" delivery={false} />);
+  expect(target.container.querySelector('[data-testid="queue-date"]')?.className).toContain(
+    "bg-destructive/5",
+  );
 });
