@@ -5,9 +5,63 @@ import {
   T3_CODE_DEVICE_TOOL_INSTRUCTIONS,
   T3_CODE_ORCHESTRATION_INSTRUCTIONS,
   t3AcpPromptWithInstructions,
+  t3CodeOrchestrationSections,
   t3OrchestrationPrompt,
   t3OrchestrationSystemPrompt,
 } from "./orchestrationInstructions.ts";
+
+describe("artifact handoffs", () => {
+  it("includes direct links and safe fallbacks across shared prompt variants", () => {
+    for (const prompt of [
+      t3CodeOrchestrationSections(false).join("\n"),
+      t3OrchestrationSystemPrompt(true, false, false),
+      t3AcpPromptWithInstructions({
+        prompt: "Report progress.",
+        state: {
+          interactionMode: "default",
+          hasT3Mcp: true,
+          hasDeviceTools: false,
+          hasBrowserTools: false,
+        },
+      }),
+    ]) {
+      assert.include(prompt, "primary actionable link");
+      assert.include(prompt, "Gmail draft");
+      assert.include(prompt, "Slack message permalink");
+      assert.include(prompt, "Never guess URLs");
+      assert.include(prompt, "best safe locator");
+    }
+  });
+});
+
+describe("personal sidebar instructions", () => {
+  it("reaches supported prompt forms without exceeding the per-section limit", () => {
+    assert.include(
+      t3OrchestrationSystemPrompt(true, false, false),
+      "Start authorized actionable work immediately",
+    );
+    const expected = "~/Projects/Assistant/PRIORITY.md and ~/Projects/Assistant/DEDUP.md";
+    assert.include(t3OrchestrationSystemPrompt(true, false, false), "actionable post-meeting");
+    assert.include(t3OrchestrationSystemPrompt(true, false, false), expected);
+    assert.include(
+      t3AcpPromptWithInstructions({
+        prompt: "Start work.",
+        state: {
+          interactionMode: "default",
+          hasT3Mcp: true,
+          hasDeviceTools: false,
+          hasBrowserTools: false,
+        },
+      }),
+      expected,
+    );
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "t3_dates_read / t3_dates_set");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Bundle related decisions");
+    for (const section of t3CodeOrchestrationSections()) {
+      assert.isBelow(Buffer.byteLength(section, "utf8"), 4000);
+    }
+  });
+});
 
 describe("T3 device instructions", () => {
   it.each([

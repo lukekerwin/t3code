@@ -52,7 +52,14 @@ vi.mock(import("~/connection/catalog"), async (original) => {
 vi.mock("~/localApi", () => ({
   ensureLocalApi: () => ({
     persistence: {
-      getClientSettings: async () => ({ favorites: [{ provider, model }] }),
+      getClientSettings: async () => ({
+        favorites: [{ provider, model }],
+        sidebarThreadTabs: {
+          "migration-succeeds:t": "builds",
+          "migration-fails:t": "issues",
+          "other-succeeds:custom": "other",
+        },
+      }),
     },
   }),
 }));
@@ -273,7 +280,18 @@ describe("legacy model preferences migration", () => {
         appAtomRegistry.set(settingsAtom(id), { ...DEFAULT_SERVER_SETTINGS });
       const migration = (id: EnvironmentId) => ({
         environmentId: id,
-        input: { patch: { migrateModelPreferences: { favorites: [{ provider, model }] } } },
+        input: {
+          patch: {
+            migrateModelPreferences: { favorites: [{ provider, model }] },
+            ...(id === environmentId
+              ? {
+                  importThreadSidebarAssignments: {
+                    t: outcome === "succeeds" ? "builds" : "issues",
+                  },
+                }
+              : {}),
+          },
+        },
       });
 
       appAtomRegistry.set(state.catalog, {

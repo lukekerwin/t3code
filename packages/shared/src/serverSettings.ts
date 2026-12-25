@@ -445,8 +445,43 @@ export function applyServerSettingsPatch(
     projectAgentBrowserAccessOverrides: _legacyBrowserAccess,
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
+    threadDueDates,
+    threadTargets,
+    threadNextActions,
+    threadPriorities,
+    threadWorkflows,
+    importThreadSidebarAssignments,
+    threadSidebarAssignments,
     ...patchForMerge
   } = patch;
+  // Guard the current value at merge time, even if an agent read stale settings.
+  function mergeDates(
+    key: "threadDueDates" | "threadTargets",
+    changes: NonNullable<ServerSettingsPatch["threadTargets"]>,
+  ) {
+    const dates = { ...current[key] };
+    for (const [id, next] of Object.entries(changes)) {
+      const old = dates[id];
+      if (next === null) delete dates[id];
+      else if (next.manual || !old || (!old.manual && next.date < old.date)) dates[id] = next;
+    }
+    return dates;
+  }
+  const actions = { ...current.threadNextActions };
+  for (const [id, next] of Object.entries(threadNextActions ?? {})) {
+    if (next === null) delete actions[id];
+    else actions[id] = next;
+  }
+  const priorities = { ...current.threadPriorities };
+  for (const [id, next] of Object.entries(threadPriorities ?? {})) {
+    if (next === null) delete priorities[id];
+    else if (next.manual || !priorities[id]?.manual) priorities[id] = next;
+  }
+  const workflows = { ...current.threadWorkflows };
+  for (const [id, next] of Object.entries(threadWorkflows ?? {})) {
+    if (next === null) delete workflows[id];
+    else if (next.manual || !workflows[id]?.manual) workflows[id] = next;
+  }
   let codexMcpToolApprovals = current.codexMcpToolApprovals;
   if (rememberCodexMcpToolApproval !== undefined) {
     const key = codexMcpToolApprovalKey(rememberCodexMcpToolApproval);
@@ -597,6 +632,20 @@ export function applyServerSettingsPatch(
       : {}),
     ...(patch.providerInstances !== undefined
       ? { providerInstances: patch.providerInstances }
+      : {}),
+    ...(threadDueDates ? { threadDueDates: mergeDates("threadDueDates", threadDueDates) } : {}),
+    ...(threadTargets ? { threadTargets: mergeDates("threadTargets", threadTargets) } : {}),
+    ...(threadNextActions ? { threadNextActions: actions } : {}),
+    ...(threadPriorities ? { threadPriorities: priorities } : {}),
+    ...(threadWorkflows ? { threadWorkflows: workflows } : {}),
+    ...(importThreadSidebarAssignments || threadSidebarAssignments
+      ? {
+          threadSidebarAssignments: {
+            ...importThreadSidebarAssignments,
+            ...current.threadSidebarAssignments,
+            ...threadSidebarAssignments,
+          },
+        }
       : {}),
     // A set layout replaces the old one whole, so `{}` restores the stock layout.
     ...(patch.defaultSidebarRowLayout !== undefined

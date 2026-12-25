@@ -1,3 +1,4 @@
+import { clientIntegrations, integrationLoader, integrationOptions } from "./claudeIntegrations.ts";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -1783,7 +1784,19 @@ export const makeClaudeQueryRunner = (
         Stream.toAsyncIterable,
       );
       // Send MCP credentials over stdin to keep them out of SDK argv and inherited command environments.
-      const { mcpServers, ...sdkOptions } = input.options;
+      const deferred = yield* clientIntegrations(input.options).pipe(
+        Effect.provideService(FileSystem.FileSystem, fileSystem),
+        Effect.provideService(Path.Path, path),
+        Effect.catch(() => Effect.undefined),
+      );
+      const lazy =
+        deferred && Object.keys(deferred).length > 0
+          ? integrationLoader(input.options.mcpServers ?? {}, deferred)
+          : undefined;
+      const { mcpServers, ...sdkOptions } =
+        lazy && deferred
+          ? { ...input.options, ...integrationOptions(input.options, deferred) }
+          : input.options;
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
@@ -1977,7 +1990,7 @@ export const makeClaudeQueryRunner = (
                   yield* onStartupPhase("mcp");
                   // Errors and mcp_status can echo headers; log only server names.
                   const failed = yield* Effect.tryPromise({
-                    try: () => queryRuntime.setMcpServers(mcpServers),
+                    try: () => queryRuntime.setMcpServers(lazy?.attach(queryRuntime) ?? mcpServers),
                     catch: (cause) => queryRunnerError(cause, "setMcpServers"),
                   }).pipe(
                     Effect.map((result) => Object.keys(result.errors)),
@@ -3009,6 +3022,11 @@ export const CLAUDE_READ_ONLY_T3_MCP_ALLOWED_TOOLS: ReadonlyArray<string> = [
   "mcp__t3-code__t3_project_read",
   "mcp__t3-code__t3_thread_search",
   "mcp__t3-code__t3_preview_list",
+  "mcp__t3-code__t3_dates_read",
+  "mcp__t3-code__t3_next_action_read",
+  "mcp__t3-code__t3_priority_read",
+  "mcp__t3-code__t3_workflow_read",
+  "mcp__t3-code__t3_sidebar_tab_read",
   "mcp__t3-code__t3_environment_read",
   "mcp__t3-code__t3_environment_links",
   "mcp__t3-code__t3_mcp_servers_read",

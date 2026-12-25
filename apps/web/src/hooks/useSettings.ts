@@ -1,3 +1,4 @@
+import * as Schema from "effect/Schema";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { useRef, useSyncExternalStore, use } from "react";
 import { useSyncExternalStoreWithSelector } from "use-sync-external-store/with-selector";
@@ -5,6 +6,8 @@ import { RegistryContext, useAtomValue } from "@effect/atom-react";
 import {
   DEFAULT_SERVER_SETTINGS,
   AuthSettingsWriteScope,
+  PersonalSidebarTabId,
+  type PriorityLevel,
   requiredScopesForServerSettingsPatch,
   type EnvironmentId,
   type ProviderInstanceMutation,
@@ -357,14 +360,58 @@ const modelPreferencesMigrationTargetsAtom = Atom.make((get) =>
   }),
 ).pipe(Atom.withLabel("web-model-preferences-migration-targets"));
 
+const isPersonalTab = Schema.is(PersonalSidebarTabId);
+
+export function persistPriority(
+  environmentId: EnvironmentId,
+  threadId: string,
+  level: PriorityLevel | undefined,
+) {
+  void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
+    environmentId,
+    input: { patch: { threadPriorities: { [threadId]: level ? { level, manual: true } : null } } },
+  });
+}
+
+export function persistServerThreadTab(
+  environmentId: EnvironmentId,
+  threadId: string,
+  tabId: string,
+  mode: "initial" | "explicit",
+) {
+  if (!isPersonalTab(tabId) || !readEnvironmentScope(environmentId, AuthSettingsWriteScope)) return;
+  void runAtomCommand(appAtomRegistry, serverEnvironment.updateSettings, {
+    environmentId,
+    // A late draft initialization must never replace an explicit pick.
+    input: {
+      patch:
+        mode === "initial"
+          ? { importThreadSidebarAssignments: { [threadId]: tabId } }
+          : { threadSidebarAssignments: { [threadId]: tabId } },
+    },
+  });
+}
+
 function migrateModelPreferences(): void {
   if (clientSettingsHydrationStatus !== "ready") return;
   for (const { environmentId, generation, settings } of appAtomRegistry.get(
     modelPreferencesMigrationTargetsAtom,
   )) {
     if (attemptedMigrationGenerations.get(environmentId) === generation) continue;
-    const patch = modelPreferencesMigrationPatch(settings, clientSettingsSnapshot);
-    if (!patch) continue;
+    const preferences = modelPreferencesMigrationPatch(settings, clientSettingsSnapshot);
+    const imports: Record<string, typeof PersonalSidebarTabId.Type> = {};
+    const prefix = environmentId + ":";
+    for (const [key, tab] of Object.entries(clientSettingsSnapshot.sidebarThreadTabs)) {
+      if (!key.startsWith(prefix) || !isPersonalTab(tab)) continue;
+      const id = key.slice(prefix.length);
+      if (id && !Object.hasOwn(settings.threadSidebarAssignments, id)) imports[id] = tab;
+    }
+    const hasImports = Object.keys(imports).length > 0;
+    if (!preferences && !hasImports) continue;
+    const patch = {
+      ...preferences,
+      ...(hasImports ? { importThreadSidebarAssignments: imports } : {}),
+    };
     attemptedMigrationGenerations.set(environmentId, generation);
     void runAtomCommand(
       appAtomRegistry,
@@ -375,7 +422,7 @@ function migrateModelPreferences(): void {
   }
 }
 
-/** Moves this client's legacy model preferences onto each server, once per connection. */
+/** Moves this client's legacy model preferences and sidebar picks onto each server, once per connection. */
 export function startModelPreferencesMigration(): () => void {
   const unsubscribes = [
     appAtomRegistry.subscribe(modelPreferencesMigrationTargetsAtom, migrateModelPreferences),

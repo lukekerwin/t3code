@@ -328,3 +328,145 @@ it("preferences cuts writing-style instructions at a whole grapheme", () => {
     truncated: true,
   });
 });
+
+it.effect("sidebar tools read the caller, move it, and protect resets from stale imports", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const read = toolkit.handle("t3_sidebar_tab_read", {}).pipe(Stream.unwrap, Stream.runCollect);
+    expect((yield* read).at(-1)?.result).toEqual({ threadId, tabId: "builds" });
+    for (const tabId of ["communication", "issues", null] as const) {
+      const result = yield* toolkit
+        .handle("t3_sidebar_tab_set", { threadId, tabId })
+        .pipe(Stream.unwrap, Stream.runCollect);
+      expect(result.at(-1)?.result).toEqual({ threadId, tabId });
+      yield* settings.updateSettings({
+        importThreadSidebarAssignments: { [threadId]: "builds", other: "issues" },
+      });
+      expect((yield* read).at(-1)?.result).toEqual({ threadId, tabId });
+      expect((yield* settings.getSettings).threadSidebarAssignments.other).toBe("issues");
+    }
+  }).pipe(
+    Effect.provide(
+      layerEnvironment({ settings: { threadSidebarAssignments: { [threadId]: "builds" } } }),
+    ),
+  ),
+);
+
+it.effect("preserves manual statuses during agent updates and removes stale reasons on reset", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const set = () =>
+      toolkit
+        .handle("t3_workflow_set", { status: "review" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    const meeting = {
+      status: "meeting",
+      reason: "Discuss scope",
+      followUpAt: "2026-12-22T15:00:00-05:00",
+    } as const;
+    expect(
+      (yield* toolkit.handle("t3_workflow_set", meeting).pipe(Stream.unwrap, Stream.runCollect)).at(
+        -1,
+      )?.result,
+    ).toEqual({ threadId, workflow: { ...meeting, manual: false } });
+    const manual = { status: "blocked", reason: "Missing access", manual: true } as const;
+    yield* settings.updateSettings({ threadWorkflows: { [threadId]: manual } });
+    expect((yield* set()).at(-1)?.result).toEqual({ threadId, workflow: manual });
+    yield* settings.updateSettings({ threadWorkflows: { [threadId]: null } });
+    expect(
+      (yield* toolkit
+        .handle("t3_workflow_set", { status: "pr-review", reason: "PR #12" })
+        .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
+    ).toEqual({ threadId, workflow: { status: "pr-review", manual: false, reason: "PR #12" } });
+    expect(
+      (yield* toolkit
+        .handle("t3_workflow_set", { status: "send" })
+        .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
+    ).toEqual({ threadId, workflow: { status: "send", manual: false } });
+    yield* set();
+    expect(
+      (yield* toolkit.handle("t3_workflow_read", {}).pipe(Stream.unwrap, Stream.runCollect)).at(-1)
+        ?.result,
+    ).toEqual({ threadId, workflow: { status: "review", manual: false } });
+  }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect(
+  "priority tools preserve manual choices and allow reassessment after automatic reset",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const settings = yield* Settings.ServerSettingsService;
+      const set = () =>
+        toolkit
+          .handle("t3_priority_set", { level: "P1", reason: "Launch blocked" })
+          .pipe(Stream.unwrap, Stream.runCollect);
+      const manual = { level: "P3", manual: true } as const;
+      yield* settings.updateSettings({
+        threadPriorities: { [threadId]: manual },
+        threadWorkflows: { [threadId]: { status: "input", manual: true } },
+      });
+      expect((yield* set()).at(-1)?.result).toEqual({ threadId, priority: manual });
+      yield* settings.updateSettings({ threadPriorities: { [threadId]: null } });
+      yield* set();
+      expect(
+        (yield* toolkit
+          .handle("t3_priority_read", { threadId })
+          .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
+      ).toEqual({ threadId, priority: { level: "P1", manual: false, reason: "Launch blocked" } });
+      expect((yield* settings.getSettings).threadWorkflows[threadId]?.status).toBe("input");
+    }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect("dates stay independent and agents cannot postpone or overwrite manual dates", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const set = (date: string, kind: "due" | "target") =>
+      toolkit
+        .handle("t3_dates_set", { date, kind, reason: "Client commitment" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    yield* set("2026-12-22", "due");
+    yield* set("2026-12-23", "due");
+    yield* set("2026-12-20", "target");
+    expect((yield* settings.getSettings).threadDueDates[threadId]?.date).toBe("2026-12-22");
+    yield* set("2026-12-21", "due");
+    const manual = { manual: true, date: "2026-12-19" };
+    yield* settings.updateSettings({ threadTargets: { [threadId]: manual } });
+    yield* set("2026-12-18", "target");
+    expect(
+      (yield* toolkit
+        .handle("t3_dates_read", { threadId })
+        .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
+    ).toEqual({
+      threadId,
+      due: { date: "2026-12-21", manual: false, reason: "Client commitment" },
+      target: manual,
+    });
+  }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect("sets, revises and clears a thread handoff independently of workflow", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const set = (action: { text: string; effort: "under-2" | null } | null) =>
+      toolkit.handle("t3_next_action_set", { action }).pipe(Stream.unwrap, Stream.runCollect);
+    const read = () =>
+      toolkit.handle("t3_next_action_read", {}).pipe(Stream.unwrap, Stream.runCollect);
+    expect((yield* read()).at(-1)?.result).toEqual({ threadId, action: null });
+    yield* set({ text: "Pick a time", effort: "under-2" });
+    expect((yield* read()).at(-1)?.result).toMatchObject({
+      threadId,
+      action: { text: "Pick a time", effort: "under-2" },
+    });
+    yield* set({ text: "Review the rollout plan", effort: null });
+    expect((yield* read()).at(-1)?.result).toMatchObject({
+      threadId,
+      action: { text: "Review the rollout plan", effort: null },
+    });
+    yield* set(null);
+    expect((yield* read()).at(-1)?.result).toEqual({ threadId, action: null });
+  }).pipe(Effect.provide(layerEnvironment({}))),
+);

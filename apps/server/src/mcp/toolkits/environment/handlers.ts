@@ -9,6 +9,7 @@ import {
   type SecretRef,
   type ServerSettings,
 } from "@t3tools/contracts";
+import * as DateTime from "effect/DateTime";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
@@ -20,7 +21,7 @@ import * as SecretRequests from "../../../secrets/SecretRequests.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpToolAccess from "../../McpToolAccess.ts";
-import { readCaller, unavailable } from "../../threadAccess.ts";
+import { readCaller, readThread, unavailable } from "../../threadAccess.ts";
 import { EnvironmentToolkit } from "./tools.ts";
 
 const MARK = /^\p{M}/u;
@@ -303,6 +304,178 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_dates_read: McpToolAccess.reads(({ threadId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const id = (yield* readThread(threadId)).projection.thread.id;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return {
+        threadId: id,
+        due: current.threadDueDates[id] ?? null,
+        target: current.threadTargets[id] ?? null,
+      };
+    }),
+  ),
+  t3_dates_set: McpToolAccess.writesEnvironment(({ threadId, kind, date, reason }, check) =>
+    Effect.gen(function* () {
+      const { settings, scope } = yield* access;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const update = Effect.gen(function* () {
+        const id = (yield* readThread(threadId)).projection.thread.id;
+        yield* check;
+        const saved = yield* settings
+          .updateSettings(
+            kind === "due"
+              ? { threadDueDates: { [id]: { date, manual: false, reason } } }
+              : { threadTargets: { [id]: { date, manual: false, reason } } },
+          )
+          .pipe(Effect.mapError(unavailable));
+        return {
+          threadId: id,
+          due: saved.threadDueDates[id] ?? null,
+          target: saved.threadTargets[id] ?? null,
+        };
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
+  t3_next_action_read: McpToolAccess.reads(({ threadId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const id = (yield* readThread(threadId)).projection.thread.id;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return { threadId: id, action: current.threadNextActions[id] ?? null };
+    }),
+  ),
+  t3_next_action_set: McpToolAccess.writesEnvironment(({ threadId, action }, check) =>
+    Effect.gen(function* () {
+      const { settings, scope } = yield* access;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const update = Effect.gen(function* () {
+        const id = (yield* readThread(threadId)).projection.thread.id;
+        yield* check;
+        const updatedAt = DateTime.formatIso(yield* DateTime.now);
+        const saved = yield* settings
+          .updateSettings({
+            threadNextActions: {
+              [id]: action ? { ...action, updatedAt } : null,
+            },
+          })
+          .pipe(Effect.mapError(unavailable));
+        return { threadId: id, action: saved.threadNextActions[id] ?? null };
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
+  t3_priority_read: McpToolAccess.reads(({ threadId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const id = (yield* readThread(threadId)).projection.thread.id;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return { threadId: id, priority: current.threadPriorities[id] ?? null };
+    }),
+  ),
+  t3_priority_set: McpToolAccess.writesEnvironment(({ threadId, level, reason }, check) =>
+    Effect.gen(function* () {
+      const { settings, scope } = yield* access;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const update = Effect.gen(function* () {
+        const id = (yield* readThread(threadId)).projection.thread.id;
+        yield* check;
+        const saved = yield* settings
+          .updateSettings({
+            threadPriorities: {
+              [id]: {
+                level,
+                manual: false,
+                reason,
+              },
+            },
+          })
+          .pipe(Effect.mapError(unavailable));
+        return { threadId: id, priority: saved.threadPriorities[id] ?? null };
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
+  t3_workflow_read: McpToolAccess.reads(({ threadId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const id = (yield* readThread(threadId)).projection.thread.id;
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      return { threadId: id, workflow: current.threadWorkflows[id] ?? null };
+    }),
+  ),
+  t3_workflow_set: McpToolAccess.writesEnvironment(
+    ({ threadId, status, reason, followUpAt }, check) =>
+      Effect.gen(function* () {
+        const { settings, scope } = yield* access;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const update = Effect.gen(function* () {
+          const id = (yield* readThread(threadId)).projection.thread.id;
+          if (
+            ((status === "waiting" || status === "blocked") && !reason) ||
+            (status === "meeting" && (!reason || !followUpAt)) ||
+            (followUpAt && status !== "waiting" && status !== "meeting")
+          )
+            return yield* new OrchestratorMcpFailure({
+              code: "invalid_request",
+              message:
+                "Waiting and Blocked require a reason. Meeting requires a reason and followUpAt. Only Waiting and Meeting accept followUpAt.",
+            });
+          yield* check;
+          const saved = yield* settings
+            .updateSettings({
+              threadWorkflows: {
+                [id]: {
+                  status,
+                  manual: false,
+                  ...(reason ? { reason } : {}),
+                  ...(followUpAt ? { followUpAt } : {}),
+                },
+              },
+            })
+            .pipe(Effect.mapError(unavailable));
+          return { threadId: id, workflow: saved.threadWorkflows[id] ?? null };
+        });
+        return yield* scope.thread === undefined
+          ? update
+          : executor.withLock(scope.thread.threadId, update);
+      }),
+  ),
+  t3_sidebar_tab_read: McpToolAccess.reads(({ threadId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const { projection } = yield* readThread(threadId);
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      const id = projection.thread.id;
+      return { threadId: id, tabId: current.threadSidebarAssignments[id] ?? null };
+    }),
+  ),
+  t3_sidebar_tab_set: McpToolAccess.writesEnvironment(({ threadId, tabId }, check) =>
+    Effect.gen(function* () {
+      const { settings, scope } = yield* access;
+      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+      const update = Effect.gen(function* () {
+        const { projection } = yield* readThread(threadId);
+        const id = projection.thread.id;
+        yield* check;
+        yield* settings
+          .updateSettings({ threadSidebarAssignments: { [id]: tabId } })
+          .pipe(Effect.mapError(unavailable));
+        return { threadId: id, tabId };
+      });
+      return yield* scope.thread === undefined
+        ? update
+        : executor.withLock(scope.thread.threadId, update);
+    }),
+  ),
   t3_environment_read: McpToolAccess.reads(() =>
     Effect.gen(function* () {
       const { descriptor, settings } = yield* access;

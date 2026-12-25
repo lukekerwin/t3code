@@ -1,4 +1,8 @@
-import { scopedThreadKey, scopeThreadRef } from "@t3tools/client-runtime/environment";
+import {
+  parseScopedThreadKey,
+  scopedThreadKey,
+  scopeThreadRef,
+} from "@t3tools/client-runtime/environment";
 import type { EnvironmentProject } from "@t3tools/client-runtime/state/shell";
 import { useGT } from "gt-react";
 import { useEffect } from "react";
@@ -49,7 +53,12 @@ export function ThreadTabPicker(props: {
           homeDirectory: serverConfigs.get(project.environmentId)?.homeDirectory,
         });
   const choices = projectTabs?.choiceTabIds ?? [];
-  const picked = threadKey === null ? undefined : threadTabs[threadKey];
+  const ref = threadKey === null ? null : parseScopedThreadKey(threadKey);
+  const assignment = ref
+    ? serverConfigs.get(ref.environmentId)?.settings.threadSidebarAssignments[ref.threadId]
+    : undefined;
+  const picked =
+    assignment === undefined && threadKey !== null ? threadTabs[threadKey] : assignment;
   const startTabId =
     activeTabId !== null && choices.includes(activeTabId)
       ? activeTabId
@@ -59,14 +68,20 @@ export function ThreadTabPicker(props: {
   // oxlint-disable-next-line t3code/no-unreasoned-state-sync -- saves the starting tab to client settings, so a thread begun from the open sidebar tab stays in it
   useEffect(() => {
     if (!shown || picked !== undefined || startTabId === null) return;
-    persistThreadTab(threadKey, startTabId);
+    persistThreadTab(threadKey, startTabId, "initial");
   }, [shown, picked, startTabId, threadKey]);
 
   if (!shown) return null;
-  const value = resolveThreadTabId(tabs, threadTabs, threadKey, {
-    homeTabId: startTabId ?? projectTabs.homeTabId,
-    choiceTabIds: choices,
-  });
+  const value = resolveThreadTabId(
+    tabs,
+    threadTabs,
+    threadKey,
+    {
+      homeTabId: startTabId ?? projectTabs.homeTabId,
+      choiceTabIds: choices,
+    },
+    assignment,
+  );
   return (
     <ToggleGroup
       aria-label={gt`Sidebar tab for this thread`}

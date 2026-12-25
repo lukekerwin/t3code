@@ -1,4 +1,12 @@
 import { formatModelSlugName } from "@t3tools/shared/model";
+import {
+  currentNextAction,
+  effortLabels,
+  threadWorkView,
+  effectiveWorkflow,
+} from "../../sidebarTabs";
+import { workflowLabels } from "./WorkflowDialog";
+import { useEnvironmentSettings } from "../../hooks/useSettings";
 import { useSharedThreadPullRequestBadge } from "~/state/pullRequests";
 import { useAtomMount, useAtomValue } from "@effect/atom-react";
 import { asLaunchingThread } from "@t3tools/client-runtime/state/thread-inbox";
@@ -10,7 +18,8 @@ import { projectIconTintClassName } from "../../projectIconColors";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
-import { useDeadlinePassed } from "~/hooks/useDeadline";
+import { nextAccountDate, priorityColor } from "../../sidebarPriority";
+import { useDeadlinePassed, useNowAfterDeadlines } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { useDraggable } from "@dnd-kit/core";
 import { useSortable } from "@dnd-kit/sortable";
@@ -57,6 +66,7 @@ import {
   GitBranchIcon,
   PinIcon,
   PinOffIcon,
+  MailIcon,
   SquarePenIcon,
   TerminalIcon,
   Undo2Icon,
@@ -324,6 +334,7 @@ export function SidebarProviderStack(props: {
 }
 
 function SidebarThreadTooltip({
+  workflowDetail,
   thread,
   project,
   projectIconFallbacks,
@@ -356,6 +367,7 @@ function SidebarThreadTooltip({
   } | null;
   terminalStatus: TerminalStatusIndicator | null;
   terminalProcessCount: number;
+  workflowDetail?: string | undefined;
 }) {
   const driverKind = providerEntry?.driverKind ?? null;
   const worktreePath = thread.worktreePath?.trim();
@@ -381,6 +393,9 @@ function SidebarThreadTooltip({
           ) : null
         }
       >
+        {workflowDetail && (
+          <div className="max-w-72 whitespace-normal break-words">{workflowDetail}</div>
+        )}
         {projectDisplayName ? (
           <div className="flex min-w-0 items-center gap-2">
             {project ? (
@@ -707,7 +722,20 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   ),
 };
 
+const WORKFLOW_BADGES = {
+  backlog: { icon: "working", className: "text-muted-foreground" },
+  working: { icon: "working", className: "text-info-foreground" },
+  input: { icon: "input", className: "text-warning-foreground" },
+  meeting: { icon: "waiting", className: "text-sky-500" },
+  "pr-review": { icon: "waiting", className: "text-amber-500" },
+  send: { icon: "send", className: "text-sky-500" },
+  review: { icon: "approval", className: "text-violet-500" },
+  waiting: { icon: "waiting", className: "text-orange-500" },
+  blocked: { icon: "failed", className: "text-destructive-foreground" },
+  done: { icon: "done", className: "text-success-foreground" },
+} as const;
 const TOP_STATUS_ICONS = {
+  send: MailIcon,
   connection: UnplugIcon,
   working: CircleDashedIcon,
   waiting: CircleDotDashedIcon,
@@ -850,7 +878,7 @@ export function resolveSidebarThreadStatus(
 }
 
 export function ThreadTopStatusLabel(props: {
-  topStatus: NonNullable<ReturnType<typeof resolveSidebarThreadStatus>["topStatus"]>;
+  topStatus: { label: string; icon: keyof typeof TOP_STATUS_ICONS; className: string };
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
 }) {
@@ -1123,19 +1151,76 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     ? resolveThreadCurrentPullRequestLink(thread.pullRequests)
     : null;
 
-  const { isUnread, status, isWoke, topStatus } = resolveSidebarThreadStatus(
-    thread,
-    lastVisitedAt,
-    props.wokeAt,
-    gt,
-  );
-  const shouldRecede = shouldRecedeThreadListRow({
-    status,
+  const {
     isUnread,
+    status,
     isWoke,
-    isActive: props.isActive,
-    isSelected,
-  });
+    topStatus: runtimeBadge,
+  } = resolveSidebarThreadStatus(thread, lastVisitedAt, props.wokeAt, gt);
+  const delivery = useEnvironmentSettings(thread.environmentId, (s) =>
+    s.sidebarTabs.length ? s.threadDueDates?.[thread.id] : null,
+  );
+  const target = useEnvironmentSettings(thread.environmentId, (s) =>
+    s.sidebarTabs.length ? s.threadTargets?.[thread.id] : null,
+  );
+  const priority = useEnvironmentSettings(thread.environmentId, (s) =>
+    s.sidebarTabs.length ? s.threadPriorities?.[thread.id] : null,
+  );
+  const storedWorkflow = useEnvironmentSettings(thread.environmentId, (s) =>
+    s.sidebarTabs.length ? s.threadWorkflows?.[thread.id] : null,
+  );
+  const savedWorkflow = storedWorkflow === null ? null : effectiveWorkflow(thread, storedWorkflow);
+  const storedAction = useEnvironmentSettings(thread.environmentId, (s) =>
+    s.sidebarTabs.length ? s.threadNextActions?.[thread.id] : null,
+  );
+  const actionClock = useNowAfterDeadlines([
+    Date.parse(savedWorkflow?.followUpAt ?? ""),
+    Date.parse(thread.snoozedUntil ?? ""),
+  ]);
+  const nextAction = storedAction
+    ? currentNextAction(
+        thread,
+        storedAction,
+        threadWorkView(thread, lastVisitedAt, new Date(actionClock).toISOString(), savedWorkflow)
+          .view,
+      )
+    : null;
+  const effort = nextAction?.effort ? effortLabels[nextAction.effort] : null;
+  const nextDate =
+    savedWorkflow?.status === "done" ? undefined : nextAccountDate(delivery?.date, target?.date);
+  const end = nextDate ? new Date(nextDate + "T00:00:00") : null;
+  const late = useDeadlinePassed(end ? end.setDate(end.getDate() + 1) : null);
+  const workflow = status === "ready" && !isWoke ? savedWorkflow : null;
+  const due = useDeadlinePassed(workflow?.followUpAt ? Date.parse(workflow.followUpAt) : null);
+  const detail = workflow
+    ? [workflow.reason, workflow.followUpAt ? new Date(workflow.followUpAt).toLocaleString() : null]
+        .filter(Boolean)
+        .join(" · ")
+    : undefined;
+  const topStatus = workflow
+    ? {
+        label:
+          workflow.status === "meeting" && workflow.followUpAt
+            ? workflowLabels(gt).meeting +
+              " " +
+              new Date(workflow.followUpAt).toLocaleDateString(undefined, {
+                month: "short",
+                day: "numeric",
+              })
+            : workflowLabels(gt)[workflow.status],
+        ...WORKFLOW_BADGES[workflow.status],
+        ...(due ? { icon: "woke" as const, className: "text-warning-foreground" } : {}),
+      }
+    : runtimeBadge;
+  const shouldRecede =
+    !workflow &&
+    shouldRecedeThreadListRow({
+      status,
+      isUnread,
+      isWoke,
+      isActive: props.isActive,
+      isSelected,
+    });
   const isWokeStatus = topStatus?.icon === "woke";
 
   const branchMismatch = resolveLocalCheckoutBranchMismatch({
@@ -1161,6 +1246,23 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const projectIconFallbacks = props.projectIconFallbacks ?? [];
   const detailsTooltip = (
     <SidebarThreadTooltip
+      workflowDetail={[
+        nextAction ? [gt`Next action`, nextAction.text, effort].filter(Boolean).join(" · ") : null,
+        priority
+          ? priority.level +
+            " · " +
+            (priority.manual ? gt`Manual priority` : (priority.reason ?? ""))
+          : null,
+        delivery
+          ? [gt`Due date`, delivery.date, delivery.reason].filter(Boolean).join(" · ")
+          : null,
+        target
+          ? [gt`Progress target`, target.date, target.reason].filter(Boolean).join(" · ")
+          : null,
+        detail,
+      ]
+        .filter(Boolean)
+        .join(" · ")}
       thread={checkoutThread}
       project={props.project}
       projectIconFallbacks={projectIconFallbacks}
@@ -1429,6 +1531,27 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )}
       dir={textDirection(thread.title)}
     >
+      {priority && (
+        <span
+          className={cn("me-1 text-xs font-semibold tabular-nums", priorityColor[priority.level])}
+        >
+          {priority.level}
+        </span>
+      )}
+      {nextDate && (
+        <span
+          className={cn(
+            "me-1 text-xs tabular-nums",
+            late ? "text-destructive" : "text-muted-foreground",
+          )}
+        >
+          {nextDate === delivery?.date ? gt`Due` : gt`Target`}{" "}
+          {new Date(nextDate + "T00:00:00").toLocaleDateString(undefined, {
+            month: "short",
+            day: "numeric",
+          })}
+        </span>
+      )}
       {thread.title}
       {isRegeneratingTitle ? (
         <ActivityShimmerOverlay className="truncate">{thread.title}</ActivityShimmerOverlay>
@@ -1834,7 +1957,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         },
   );
   const middleFolds = resolvedLines.middle === null;
-  const bottomFolds = resolvedLines.bottom === null;
+  const showAction = nextAction && (inFolderVariant || titleLine !== "bottom");
+  const bottomFolds = resolvedLines.bottom === null && !showAction;
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
   // A time that ends the top line sits in the status slot, where hover swaps it for row controls.
   // Read from the layout: agents folded in from another line join after it.
@@ -1857,7 +1981,21 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           (titleWraps ? (titleGrows ? "min-h-5 items-start" : "h-10 items-start") : "h-5"),
       )}
     >
-      {renderLine("bottom", tokensFor("bottom"))}
+      {showAction && nextAction && (
+        <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
+          <span className="shrink-0 tabular-nums">
+            {nextAction.effort === "under-2" ? "⚡" : "↳"}
+            {effort}
+          </span>
+          <span className="truncate" dir="auto">
+            {nextAction.text}
+          </span>
+        </span>
+      )}
+      {renderLine(
+        "bottom",
+        tokensFor("bottom").filter((token) => !showAction || token.id !== "environment"),
+      )}
     </div>
   );
   const titleLineItems = renderLine("middle", tokensFor("middle"));
@@ -2053,7 +2191,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                       <AlarmClockIcon aria-hidden className="size-3" />
                       <SnoozeWakeLabel snoozedUntil={props.snoozedUntil} />
                     </span>
-                  ) : (inFolder || isWokeStatus) && topStatus ? (
+                  ) : (inFolder || isWokeStatus || workflow) && topStatus ? (
                     // Folder rows have no status line, so the status takes the time slot.
                     // Outline rows keep the room for the title and show the icon alone.
                     <span

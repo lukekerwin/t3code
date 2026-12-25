@@ -9,6 +9,7 @@ import {
 } from "./auth.ts";
 import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
+import * as DateTime from "effect/DateTime";
 import * as Duration from "effect/Duration";
 import * as Schema from "effect/Schema";
 import * as SchemaGetter from "effect/SchemaGetter";
@@ -1496,6 +1497,71 @@ export function codexMcpToolApprovalKey(approval: CodexMcpToolApproval): string 
   return JSON.stringify([approval.projectId, approval.instanceId, approval.server, approval.tool]);
 }
 
+export const WorkflowStatus = Schema.Literals([
+  "backlog",
+  "working",
+  "input",
+  "review",
+  "send",
+  "pr-review",
+  "meeting",
+  "waiting",
+  "blocked",
+  "done",
+]);
+export type WorkflowStatus = typeof WorkflowStatus.Type;
+export const WorkflowReason = TrimmedNonEmptyString.check(Schema.isMaxLength(240));
+export const WorkflowFollowUp = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d\d-\d\dT\d\d:\d\d(:\d\d(\.\d+)?)?(Z|[+-]\d\d:\d\d)$/),
+  Schema.makeFilter((value) => Number.isFinite(Date.parse(value))),
+);
+export const ThreadWorkflow = Schema.Struct({
+  status: WorkflowStatus,
+  manual: Schema.Boolean,
+  reason: Schema.optionalKey(WorkflowReason),
+  followUpAt: Schema.optionalKey(WorkflowFollowUp),
+});
+export type ThreadWorkflow = typeof ThreadWorkflow.Type;
+export const PriorityLevel = Schema.Literals(["P0", "P1", "P2", "P3"]);
+export type PriorityLevel = typeof PriorityLevel.Type;
+export const AccountDate = Schema.String.check(
+  Schema.isPattern(/^\d{4}-\d{2}-\d{2}$/),
+  Schema.makeFilter((value) =>
+    Option.exists(DateTime.make(value), (day) => DateTime.formatIsoDateUtc(day) === value),
+  ),
+);
+export const ThreadDate = Schema.Struct({
+  date: AccountDate,
+  manual: Schema.Boolean,
+  reason: Schema.optionalKey(WorkflowReason),
+});
+const ThreadDates = Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ThreadDate));
+export const ActionEffort = Schema.Literals(["under-2", "2-5", "5-15", "15-30", "30+"]);
+export const NextActionInput = Schema.Struct({
+  text: TrimmedNonEmptyString.check(Schema.isMaxLength(100), Schema.isPattern(/^[^\r\n]+$/)),
+  effort: Schema.NullOr(ActionEffort),
+});
+export const ThreadNextAction = Schema.Struct({
+  ...NextActionInput.fields,
+  updatedAt: WorkflowFollowUp,
+});
+export type ThreadNextAction = typeof ThreadNextAction.Type;
+const ThreadNextActions = Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ThreadNextAction));
+
+export const ThreadPriority = Schema.Struct({
+  level: PriorityLevel,
+  manual: Schema.Boolean,
+  reason: Schema.optionalKey(WorkflowReason),
+});
+const ThreadPriorities = Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ThreadPriority));
+const ThreadWorkflows = Schema.Record(TrimmedNonEmptyString, Schema.NullOr(ThreadWorkflow));
+
+export const PersonalSidebarTabId = Schema.Literals(["builds", "issues", "communication"]);
+const ThreadSidebarAssignments = Schema.Record(
+  TrimmedNonEmptyString,
+  Schema.NullOr(PersonalSidebarTabId),
+);
+
 export const ServerSettings = Schema.Struct({
   // Null means unmigrated; empty is authoritative and must not resurrect cleared preferences.
   favorites: Schema.NullOr(ModelFavorites).pipe(Schema.withDecodingDefault(Effect.succeed(null))),
@@ -1679,6 +1745,15 @@ export const ServerSettings = Schema.Struct({
   ),
   defaultAppearanceSetAt: Schema.String.check(Schema.isMaxLength(64)).pipe(
     Schema.withDecodingDefault(Effect.succeed("")),
+  ),
+  // A null entry follows the project and blocks reimport of an old client pick.
+  threadDueDates: ThreadDates.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  threadTargets: ThreadDates.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  threadNextActions: ThreadNextActions.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  threadPriorities: ThreadPriorities.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  threadWorkflows: ThreadWorkflows.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  threadSidebarAssignments: ThreadSidebarAssignments.pipe(
+    Schema.withDecodingDefault(Effect.succeed({})),
   ),
   /** A sidebar row layout clients adopt once per set, like the default theme. Empty is the stock layout. */
   defaultSidebarRowLayout: Schema.Record(Schema.String, Schema.Array(Schema.String)).pipe(
@@ -2432,6 +2507,13 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultThemeSetAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   defaultAppearance: Schema.optionalKey(DefaultAppearancePreference),
   defaultAppearanceSetAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
+  threadDueDates: Schema.optionalKey(ThreadDates),
+  threadTargets: Schema.optionalKey(ThreadDates),
+  threadNextActions: Schema.optionalKey(ThreadNextActions),
+  threadPriorities: Schema.optionalKey(ThreadPriorities),
+  threadWorkflows: Schema.optionalKey(ThreadWorkflows),
+  threadSidebarAssignments: Schema.optionalKey(ThreadSidebarAssignments),
+  importThreadSidebarAssignments: Schema.optionalKey(ThreadSidebarAssignments),
   defaultSidebarRowLayout: Schema.optionalKey(
     Schema.Record(Schema.String, Schema.Array(Schema.String)),
   ),

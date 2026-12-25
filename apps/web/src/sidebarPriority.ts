@@ -1,0 +1,110 @@
+import type { PriorityLevel, ThreadWorkflow } from "@t3tools/contracts";
+
+export const priorityColor = {
+  P0: "text-red-500",
+  P1: "text-orange-500",
+  P2: "text-amber-500",
+  P3: "text-muted-foreground",
+} satisfies Record<PriorityLevel, string>;
+
+export type PriorityCounts = Record<PriorityLevel, number>;
+
+export function matchesPriority(filter: PriorityLevel | null, level: PriorityLevel = "P2") {
+  return filter === null || level === filter;
+}
+
+export function countTabAttention(
+  byTab: Map<string, PriorityCounts>,
+  tabId: string,
+  level: PriorityLevel = "P2",
+) {
+  let counts = byTab.get(tabId);
+  if (!counts) {
+    counts = { P0: 0, P1: 0, P2: 0, P3: 0 };
+    byTab.set(tabId, counts);
+  }
+  counts[level]++;
+}
+
+export function nextAccountDate(due?: string, target?: string) {
+  return !due || (target && target < due) ? target : due;
+}
+
+// Only imminent dates break a priority tie. Future work competes equally with undated work.
+export function dateRank(date: string | undefined, now: string) {
+  if (!date) return 0.75;
+  const start = new Date(now);
+  start.setHours(0, 0, 0, 0);
+  const day = new Date(date + "T00:00:00");
+  if (day < start) return 0;
+  if (day.getTime() === start.getTime()) return 0.25;
+  start.setDate(start.getDate() + 1);
+  return day.getTime() === start.getTime() ? 0.5 : 0.75;
+}
+
+// Keep T3's existing sort order for ties. Only active rows reach this stage.
+export function priorityRank(
+  level: PriorityLevel | undefined,
+  workflow: ThreadWorkflow | null | undefined,
+  needsAttention: boolean,
+  now: string,
+) {
+  const priority = { P0: 0, P1: 1, P2: 2, P3: 3 }[level ?? "P2"];
+  if (needsAttention) return priority;
+  if (workflow?.status === "done") return 8 + priority;
+  if (
+    workflow?.status === "pr-review" ||
+    ((workflow?.status === "meeting" || workflow?.status === "waiting") &&
+      (!workflow.followUpAt || Date.parse(workflow.followUpAt) > Date.parse(now)))
+  )
+    return 4 + priority;
+  return priority;
+}
+
+export function rankFolders<T, G extends { pinned: boolean; archived: boolean }>(
+  folders: Array<{ group: G; threads: T[] }>,
+  rank: ((t: T) => number) | null,
+  needsYou: (t: T) => boolean,
+) {
+  if (!rank) return folders;
+  // Each bucket already follows the ranked active list. Pinned accounts keep their order.
+  const scores = new Map(
+    folders.map((folder) => {
+      const actionable = folder.threads.find(needsYou);
+      const first = folder.threads[0];
+      return [
+        folder,
+        actionable !== undefined ? rank(actionable) : first !== undefined ? 4 + rank(first) : 16,
+      ] as const;
+    }),
+  );
+  return folders.toSorted((a, b) => {
+    if (a.group.archived !== b.group.archived)
+      return Number(a.group.archived) - Number(b.group.archived);
+    if (a.group.pinned || b.group.pinned) return Number(b.group.pinned) - Number(a.group.pinned);
+    return (scores.get(a) ?? 16) - (scores.get(b) ?? 16);
+  });
+}
+
+// Keep the whole tie-break within one priority level. Only explicit reason labels
+// carry impact or commitment evidence. Never infer urgency from a thread title.
+export function executionRank(
+  reason: string | undefined,
+  due: string | undefined,
+  target: string | undefined,
+  now: string,
+  quick: boolean,
+  send: boolean,
+) {
+  const impact = reason?.startsWith("Customer impact:") ?? false;
+  const commitment = !!due || !!reason?.startsWith("Commitment:");
+  const waiting = send || !!reason?.startsWith("Waiting on us:");
+  return (
+    (impact ? 0 : 0.5) +
+    (commitment ? 0 : 0.25) +
+    dateRank(due, now) / 8 +
+    (waiting ? 0 : 0.025) +
+    (quick ? 0 : 0.01) +
+    dateRank(target, now) / 256
+  );
+}

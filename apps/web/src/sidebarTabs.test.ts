@@ -1,9 +1,16 @@
+import { makeThreadFixture } from "./test-fixtures";
+import { effectiveWorkflow, threadWorkView, threadNeedsAttention } from "./sidebarTabs";
 import { describe, expect, it } from "vite-plus/test";
 import {
+  currentNextAction,
+  communicationNeeded,
+  matchesAccountFocus,
+  matchesWorkFilter,
   DEFAULT_SIDEBAR_TABS,
   intersectTabScope,
   resolveProjectTabs,
   resolveThreadTabId,
+  workflowNeedsAttention,
 } from "./sidebarTabs";
 
 const home = "/Users/me";
@@ -61,5 +68,187 @@ describe("intersectTabScope", () => {
     expect(intersectTabScope(null, tab)).toBe(tab);
     expect([...(intersectTabScope(new Set(["b", "c"]), tab) ?? [])]).toEqual(["b"]);
     expect(intersectTabScope(null, null)).toBeNull();
+  });
+});
+
+it("applies live thread assignments over legacy picks and honors explicit resets", () => {
+  const project = { homeTabId: "issues", choiceTabIds: ["builds", "issues"] };
+  const tab = (value?: string | null) =>
+    resolveThreadTabId(DEFAULT_SIDEBAR_TABS, { "env:t": "builds" }, "env:t", project, value);
+  expect(tab()).toBe("builds");
+  expect(tab("communication")).toBe("communication");
+  expect(tab(null)).toBe("issues");
+});
+
+it("counts external waits only from their follow-up and keeps review actionable after reading", () => {
+  const now = "2026-12-19T15:00:00Z";
+  const waiting = { status: "waiting", manual: true, reason: "Customer reply" } as const;
+  expect(workflowNeedsAttention(waiting, now)).toBe(false);
+  expect(workflowNeedsAttention({ ...waiting, followUpAt: "2026-12-19T10:01:00-05:00" }, now)).toBe(
+    false,
+  );
+  expect(workflowNeedsAttention({ ...waiting, followUpAt: "2026-12-19T10:00:00-05:00" }, now)).toBe(
+    true,
+  );
+  for (const status of ["input", "review", "blocked", "done", "working", "backlog"] as const)
+    expect(workflowNeedsAttention({ status, manual: false }, now)).toBe(
+      ["input", "review", "blocked"].includes(status),
+    );
+});
+
+it("a saved Done cannot suppress approval, and snooze suppresses review counts", () => {
+  const now = "2026-12-19T15:00:00Z";
+  const thread = makeThreadFixture();
+  expect(
+    threadNeedsAttention({ ...thread, hasPendingApprovals: true }, null, now, {
+      status: "done",
+      manual: true,
+    }),
+  ).toBe(true);
+  expect(
+    threadNeedsAttention({ ...thread, snoozedUntil: "2026-12-20T15:00:00Z" }, null, now, {
+      status: "review",
+      manual: false,
+    }),
+  ).toBe(false);
+});
+
+it("distinguishes peer review from user review and keeps runtime requests visible", () => {
+  const now = "2026-12-20T15:00:00Z";
+  const thread = makeThreadFixture();
+  const peer = { status: "pr-review", manual: false } as const;
+  const view = (workflow: import("@t3tools/contracts").ThreadWorkflow) =>
+    threadWorkView(thread, null, now, workflow);
+  expect(view(peer)).toEqual({ view: "waiting", attention: false });
+  expect(view({ ...peer, status: "review" })).toEqual({ view: "actionable", attention: true });
+  expect(view({ ...peer, status: "waiting", followUpAt: now })).toEqual({
+    view: "actionable",
+    attention: true,
+  });
+  expect(view({ ...peer, status: "backlog" })).toEqual({ view: "actionable", attention: false });
+  expect(view({ ...peer, status: "done" }).view).toBe("all");
+  expect(threadWorkView({ ...thread, hasPendingApprovals: true }, null, now, peer)).toEqual({
+    view: "actionable",
+    attention: true,
+  });
+  expect(threadWorkView({ ...thread, remoteWorking: true }, null, now, peer).view).toBe("all");
+});
+
+it("resurfaces actionable PR changes, respecting manual locks and unrelated links", () => {
+  const peer = { status: "pr-review", manual: false } as const;
+  const link = {
+    source: "created",
+    host: "example.org",
+    repository: "a/b",
+    number: 1,
+    url: "https://example.org/a/b/pull/1",
+    linkedAt: "2026-12-19T00:00:00Z",
+    stack: null,
+    snapshot: {
+      state: "open",
+      title: "Update",
+      headBranch: "feature",
+      baseBranch: "main",
+      isDraft: false,
+      updatedAt: null,
+      syncedAt: "2026-12-20T00:00:00Z",
+      reviewDecision: "review-required",
+    },
+  } as const;
+  expect(effectiveWorkflow({ pullRequests: [link] }, null)).toEqual(peer);
+  expect(effectiveWorkflow({ pullRequests: [{ ...link, source: "manual" }] }, null)).toBeNull();
+  for (const update of [
+    { reviewDecision: "approved" },
+    { reviewDecision: "changes-requested" },
+    { checksState: "failing" },
+    { mergeability: "conflicting" },
+    { state: "merged" },
+    { state: "closed" },
+  ] as const) {
+    const thread = { pullRequests: [{ ...link, snapshot: { ...link.snapshot, ...update } }] };
+    expect(effectiveWorkflow(thread, peer)?.status).toBe("review");
+    expect(effectiveWorkflow(thread, { ...peer, manual: true })?.status).toBe("pr-review");
+    expect(effectiveWorkflow(thread, { ...peer, status: "input" })?.status).toBe("input");
+  }
+});
+
+it("only shows current actionable handoffs and isolates quick wins", () => {
+  const thread = { latestUserMessageAt: "2026-12-20T10:00:00Z" };
+  const action = {
+    text: "Pick a meeting time",
+    effort: "under-2",
+    updatedAt: "2026-12-20T11:00:00Z",
+  } as const;
+  expect(currentNextAction(thread, action, "actionable")).toBe(action);
+  expect(
+    currentNextAction(
+      { ...thread, latestUserMessageAt: "2026-12-20T12:00:00Z" },
+      action,
+      "actionable",
+    ),
+  ).toBeNull();
+  expect(currentNextAction(thread, action, "waiting")).toBeNull();
+  expect(currentNextAction(thread, action, "all")).toBeNull();
+  expect(matchesWorkFilter("quick", "actionable", true)).toBe(true);
+  expect(matchesWorkFilter("quick", "actionable", false)).toBe(false);
+  expect(matchesWorkFilter("quick", "waiting", true)).toBe(false);
+  expect(matchesWorkFilter("actionable", "actionable", false)).toBe(true);
+  expect(matchesWorkFilter("all", "waiting", false)).toBe(true);
+});
+
+it("keeps personal sends in attention, Actionable and eligible Quick Wins while live approvals take precedence", () => {
+  const thread = makeThreadFixture();
+  const now = "2026-12-20T19:00:00Z";
+  const workflow = { status: "send", manual: false } as const;
+  const { view, attention } = threadWorkView(thread, now, now, workflow);
+  expect(attention).toBe(true);
+  expect(view).toBe("send");
+  expect(matchesWorkFilter("send", view, false)).toBe(true);
+  expect(matchesWorkFilter("actionable", view, false)).toBe(true);
+  expect(matchesWorkFilter("quick", view, true)).toBe(true);
+  expect(matchesWorkFilter("quick", view, false)).toBe(false);
+  expect(matchesWorkFilter("waiting", view, true)).toBe(false);
+  expect(matchesWorkFilter("send", "actionable", true)).toBe(false);
+  expect(
+    currentNextAction(
+      { latestUserMessageAt: null },
+      { text: "Reply in Plain", effort: "under-2", updatedAt: now },
+      view,
+    )?.text,
+  ).toBe("Reply in Plain");
+  expect(threadWorkView({ ...thread, hasPendingApprovals: true }, null, now, workflow).view).toBe(
+    "actionable",
+  );
+});
+
+it("finds communication across work types without resurfacing waits", () => {
+  expect(communicationNeeded("send")).toBe(true);
+  expect(communicationNeeded("actionable", "Approve Slack reply to JP")).toBe(true);
+  expect(communicationNeeded("actionable", "Review pricing")).toBe(false);
+  expect(communicationNeeded("waiting", "Email customer")).toBe(false);
+  expect(communicationNeeded("all", "Send email")).toBe(false);
+});
+it("keeps global urgent work in account focus", () => {
+  const members = new Set(["a:1"]);
+  expect(matchesAccountFocus(members, "a:1", false)).toBe(true);
+  expect(matchesAccountFocus(members, "b:1", false)).toBe(false);
+  expect(matchesAccountFocus(members, "b:1", true)).toBe(true);
+});
+
+it("keeps meeting work in Waiting until the specific occurrence starts", () => {
+  const meeting = {
+    status: "meeting",
+    manual: false,
+    reason: "Discuss scope",
+    followUpAt: "2026-12-22T15:00:00-05:00",
+  } as const;
+  const row = makeThreadFixture();
+  expect(threadWorkView(row, null, "2026-12-22T19:59:00Z", meeting)).toEqual({
+    view: "waiting",
+    attention: false,
+  });
+  expect(threadWorkView(row, null, "2026-12-22T20:00:00Z", meeting)).toEqual({
+    view: "actionable",
+    attention: true,
   });
 });

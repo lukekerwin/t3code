@@ -7,6 +7,18 @@ import {
   OrchestratorMcpEnvironmentTarget,
   OrchestratorMcpFailure,
   ProjectId,
+  ThreadId,
+  PersonalSidebarTabId,
+  AccountDate,
+  ThreadDate,
+  PriorityLevel,
+  ThreadPriority,
+  ThreadNextAction,
+  NextActionInput,
+  WorkflowStatus,
+  WorkflowReason,
+  WorkflowFollowUp,
+  ThreadWorkflow,
   ServerSettings,
   SecretRef,
   ServerSettingsPatch,
@@ -150,7 +162,112 @@ const McpServerUpdateTool = Tool.make("t3_mcp_server_update", {
     servers: Schema.Record(McpServerName, mcpServerFields(McpValueRead)),
   }),
 }).annotate(Tool.Destructive, true);
+const sidebarTarget = {
+  environmentId: OrchestratorMcpEnvironmentTarget,
+  threadId: Schema.optional(ThreadId),
+};
+const sidebarResult = Schema.Struct({
+  threadId: ThreadId,
+  tabId: Schema.NullOr(PersonalSidebarTabId),
+});
+const SidebarRead = Tool.make("t3_sidebar_tab_read", {
+  ...shared,
+  description:
+    "Read a thread's explicit personal sidebar tab (defaults to this thread). Null follows the client's project defaults. Tabs are builds, issues and communication. Local choices sync when the sidebar connects.",
+  parameters: Schema.Struct(sidebarTarget),
+  success: sidebarResult,
+})
+  .annotate(Tool.Readonly, true)
+  .annotate(Tool.Destructive, false);
+const SidebarSet = Tool.make("t3_sidebar_tab_set", {
+  ...shared,
+  description:
+    "Assign a thread (defaults to this thread) to Builds, Issues or Communication on this environment's clients. Null restores the project default. Does not enable tabs or change project settings.",
+  parameters: Schema.Struct({ ...sidebarTarget, tabId: Schema.NullOr(PersonalSidebarTabId) }),
+  success: sidebarResult,
+}).annotate(Tool.Destructive, true);
+const datesResult = Schema.Struct({
+  threadId: ThreadId,
+  due: Schema.NullOr(ThreadDate),
+  target: Schema.NullOr(ThreadDate),
+});
 export const EnvironmentToolkit = Toolkit.make(
+  Tool.make("t3_dates_read", {
+    ...shared,
+    description:
+      "Read delivery due date and next progress target, sources and manual locks. Follow-ups use t3_workflow_read.",
+    parameters: Schema.Struct(sidebarTarget),
+    success: datesResult,
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
+  Tool.make("t3_dates_set", {
+    ...shared,
+    description:
+      "Set or bring forward one account date (YYYY-MM-DD) with evidence. Due is a confirmed delivery deadline. Target is the latest time for progress. Neither delays work. Manual dates stay locked. Returns actual saved dates.",
+    parameters: Schema.Struct({
+      ...sidebarTarget,
+      kind: Schema.Literals(["due", "target"]),
+      date: AccountDate,
+      reason: WorkflowReason,
+    }),
+    success: datesResult,
+  }).annotate(Tool.Destructive, true),
+  Tool.make("t3_next_action_read", {
+    ...shared,
+    description:
+      "Read the saved user handoff and estimated human effort for this or another thread. Check for newer user messages before relying on it.",
+    parameters: Schema.Struct(sidebarTarget),
+    success: Schema.Struct({ threadId: ThreadId, action: Schema.NullOr(ThreadNextAction) }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
+  Tool.make("t3_next_action_set", {
+    ...shared,
+    description:
+      "Set one concrete next action for the user, verb first, one line up to 100 characters without sensitive details. Estimate user minutes only, under-2 for a quick win, null effort if uncertain. Set action to null to clear.",
+    parameters: Schema.Struct({ ...sidebarTarget, action: Schema.NullOr(NextActionInput) }),
+    success: Schema.Struct({ threadId: ThreadId, action: Schema.NullOr(ThreadNextAction) }),
+  }).annotate(Tool.Destructive, true),
+  Tool.make("t3_priority_read", {
+    ...shared,
+    description:
+      "Read this or another thread’s priority, reason and manual lock. Null sorts as P2.",
+    parameters: Schema.Struct(sidebarTarget),
+    success: Schema.Struct({ threadId: ThreadId, priority: Schema.NullOr(ThreadPriority) }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
+  Tool.make("t3_priority_set", {
+    ...shared,
+    description:
+      "Rank this or another thread with a short reason. P0 urgent, P1 high, P2 normal, P3 low. Returns the saved priority. Manual choices stay locked.",
+    parameters: Schema.Struct({ ...sidebarTarget, level: PriorityLevel, reason: WorkflowReason }),
+    success: Schema.Struct({ threadId: ThreadId, priority: Schema.NullOr(ThreadPriority) }),
+  }).annotate(Tool.Destructive, true),
+  Tool.make("t3_workflow_read", {
+    ...shared,
+    description:
+      "Read saved workflow status for this or another thread. Null means automatic runtime display. Manual choices are locked.",
+    parameters: Schema.Struct(sidebarTarget),
+    success: Schema.Struct({ threadId: ThreadId, workflow: Schema.NullOr(ThreadWorkflow) }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
+  Tool.make("t3_workflow_set", {
+    ...shared,
+    description:
+      "Set work status on this or another thread, separate from runtime and settling. Use pr-review only when peer approval is the sole remaining dependency on a linked PR. Use review for the user’s own review. Use send only for a prepared message the user must personally send. It grants no permission to send. Waiting and blocked require a short reason. For meeting use a short reason and set followUpAt to the specific meeting start. Waiting also accepts followUpAt (ISO timestamp with timezone). Returns the effective saved choice, preserving manual overrides.",
+    parameters: Schema.Struct({
+      ...sidebarTarget,
+      status: WorkflowStatus,
+      reason: Schema.optional(WorkflowReason),
+      followUpAt: Schema.optional(WorkflowFollowUp),
+    }),
+    success: Schema.Struct({ threadId: ThreadId, workflow: Schema.NullOr(ThreadWorkflow) }),
+  }).annotate(Tool.Destructive, true),
+  SidebarRead,
+  SidebarSet,
   EnvironmentReadTool,
   EnvironmentPreferencesTool,
   McpServersReadTool,
