@@ -19,7 +19,7 @@ import { EnvironmentId, ProjectId, RunId, ThreadId } from "@t3tools/contracts/ba
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { IssueTrackerKind } from "@t3tools/contracts/issue";
 import { ProviderInstanceId } from "@t3tools/contracts/providerInstance";
-import { DEFAULT_CLIENT_SETTINGS } from "@t3tools/contracts/settings";
+import { DEFAULT_CLIENT_SETTINGS, DEFAULT_SERVER_SETTINGS } from "@t3tools/contracts/settings";
 import { SourceControlProviderKind } from "@t3tools/contracts/sourceControl";
 import { resolveSidebarRowLayout } from "./sidebar/sidebarRowLayout";
 import { isMacPlatform } from "@t3tools/shared/keybindings";
@@ -34,7 +34,12 @@ import { DraftId, useComposerDraftStore } from "../composerDraftStore";
 import { makeThreadFixture } from "../test-fixtures";
 import { useHandleNewThread } from "../hooks/useHandleNewThread";
 import { useNowMinute } from "../hooks/useNowMinute";
-import { __setClientSettingsForTests, getClientSettings } from "../hooks/useSettings";
+import {
+  __setClientSettingsForTests,
+  getClientSettings,
+  useEnvironmentSettings,
+  useMergedSettings,
+} from "../hooks/useSettings";
 import { useThreadRouteTarget } from "../hooks/useThreadRouteTarget";
 import { I18nProvider } from "../i18n/I18nProvider";
 import {
@@ -63,6 +68,7 @@ vi.mock(import("../state/olderSettledShelf"), async (original) => {
   const actual = await original();
   return { ...actual, useOlderSettledShelf: vi.fn(actual.useOlderSettledShelf) };
 });
+vi.mock("../hooks/useSettings", { spy: true });
 vi.mock("../state/assets", { spy: true });
 vi.mock("@t3tools/client-runtime/state/thread-sort", { spy: true });
 vi.mock("../state/entities", { spy: true });
@@ -1813,11 +1819,34 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     __setClientSettingsForTests(previous);
     useQueueType.setState({ id: null });
   });
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const settings = {
+    ...DEFAULT_SERVER_SETTINGS,
+    threadNextActions: {
+      "thread-2": {
+        text: "Review the revised handoff and share any final feedback before the rollout",
+        effort: "under-2" as const,
+        updatedAt: "2026-12-25T14:00:00Z",
+      },
+    },
+    threadTargets: { "thread-2": { date: "2026-12-22", manual: false } },
+  };
+  vi.mocked(useEnvironmentSettings).mockImplementation(function useRowSettings(_id, selector) {
+    return useMergedSettings(settings, selector);
+  });
+  stack.defer(() => vi.mocked(useEnvironmentSettings).mockRestore());
   const client = project("Clients");
   const assistant = project("Assistant");
   const threads = [
     threadShell(client.id, 1),
-    { ...threadShell(client.id, 2), pinnedAt: "2026-01-02T00:00:00Z" },
+    {
+      ...threadShell(client.id, 2),
+      title: "[Slack] Clients: Thread 2",
+      pinnedAt: "2026-01-02T00:00:00Z",
+    },
     threadShell(assistant.id, 3),
     { ...threadShell(assistant.id, 4), hasPendingApprovals: true },
   ];
@@ -1853,6 +1882,24 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
   expect(content()).toContain("Thread 4");
   await page.getByRole("combobox", { name: "Work type" }).selectOptions("builds");
   expect(content()).toContain("#2");
+  const row = screen
+    .getByTestId("queue-date")
+    .element()
+    .closest<HTMLElement>("[data-sidebar-row]")!;
+  expect(row.textContent).toContain("Review the revised");
+  expect(row.textContent).toContain("Target");
+  expect(row.textContent).not.toContain("Clients");
+  expect(row.textContent).not.toContain("Slack");
+  const rank = row.querySelector('[data-testid="queue-rank"]')!;
+  const date = screen.getByTestId("queue-date").element();
+  for (const width of [280, 510]) {
+    row.style.width = width + "px";
+    const box = row.getBoundingClientRect();
+    expect(date.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
+    expect(date.getBoundingClientRect().right).toBeGreaterThan(box.right - 24);
+    expect(rank.getBoundingClientRect().height).toBeGreaterThan(35);
+    expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
+  }
   expect(content()).toContain("Thread 2");
   await vi.waitFor(() => expect(content()).not.toContain("Thread 1"));
   await page.getByRole("button", { name: /Background · 1/ }).click();

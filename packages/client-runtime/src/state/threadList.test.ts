@@ -2,7 +2,12 @@ import { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchem
 import { describe, expect, it } from "vite-plus/test";
 
 import type { EnvironmentThreadShell } from "./models.ts";
-import { globalQueuePositions, isBackgroundReference, partitionThreadList } from "./threadList.ts";
+import {
+  queueTopic,
+  globalQueuePositions,
+  isBackgroundReference,
+  partitionThreadList,
+} from "./threadList.ts";
 
 function shell(id: string, snoozedUntil: string | null): EnvironmentThreadShell {
   const thread: Partial<EnvironmentThreadShell> = {
@@ -77,4 +82,13 @@ it("only parks quiet Assistant references and releases them on new attention", (
     { view: "all" },
   ])
     expect(isBackgroundReference({ ...ref, ...change })).toBe(false);
+});
+
+it("strips only recognized source and exact account prefixes from queue topics", () => {
+  expect(queueTopic("[Build] SageHome: RCS + scheduler", "SageHome")).toBe("RCS + scheduler");
+  expect(queueTopic("[Slack] Long Home | Reply", "Long Home")).toBe("Reply");
+  expect(queueTopic("Long Home Services: Reply", "Long Home")).toBe("Long Home Services: Reply");
+  expect(queueTopic("[Urgent] Review", "Review")).toBe("[Urgent] Review");
+  expect(queueTopic("SageHome:", "SageHome")).toBe("SageHome:");
+  expect(queueTopic("[Linear] Fix integration", null)).toBe("Fix integration");
 });

@@ -608,3 +608,20 @@ export function isBackgroundReference(input: {
     !input.hasAction
   );
 }
+
+// Keep meaningful brackets and account mentions in the body. The stored title stays intact.
+export function queueTopic(title: string, account: string | null) {
+  const topic = title
+    .replace(
+      /^\[(?:Slack|Linear|Granola|Build|Issue|Gmail|Email|KB|Other|Plain|Salesforce)\]\s+/i,
+      "",
+    )
+    .trim();
+  const name = account?.trim();
+  if (!name || topic.slice(0, name.length).toLowerCase() !== name.toLowerCase())
+    return topic || title;
+  const suffix = topic.slice(name.length);
+  return /^\s*(?:[:|–—]|-\s)/.test(suffix)
+    ? suffix.replace(/^\s*[:|–—-]\s*/, "").trim() || topic
+    : topic;
+}

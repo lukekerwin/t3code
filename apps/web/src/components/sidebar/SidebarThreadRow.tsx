@@ -1,3 +1,4 @@
+import { queueTopic } from "@t3tools/client-runtime/state/thread-list";
 import type { ServerSettings, ThreadNextAction, ThreadWorkflow } from "@t3tools/contracts/settings";
 import { formatModelSlugName } from "@t3tools/shared/model";
 import {
@@ -953,6 +954,7 @@ export function resolveSidebarThreadStatus(
 }
 
 export function ThreadTopStatusLabel(props: {
+  dot?: boolean;
   topStatus: { label: string; icon: keyof typeof TOP_STATUS_ICONS; className: string };
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
@@ -966,7 +968,11 @@ export function ThreadTopStatusLabel(props: {
         : null;
   return (
     <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-      <TopStatusIcon icon={topStatus.icon} />
+      {props.dot ? (
+        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
+      ) : (
+        <TopStatusIcon icon={topStatus.icon} />
+      )}
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
           timeline speak status changes instead. */}
@@ -1547,12 +1553,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         props.layout[line].some((token) => token.id === "spacer"),
     );
   // Cards can let a long title wrap onto a second line; slim and folder rows stay one line.
+  const compact = props.queuePosition !== undefined && variant === "card" && !isRenaming;
+  const topic = compact ? queueTopic(thread.title, props.projectDisplayName) : thread.title;
   const titleWraps =
+    !compact &&
     variant === "card" &&
     (["top", "middle", "bottom"] as const).some((line) =>
       props.layout[line].some((token) => token.id === "title" && token.form === "wrap"),
     );
-  const compact = props.queuePosition !== undefined && variant === "card" && !isRenaming;
+
   const title = isRenaming ? (
     <ThreadRenameInput
       title={renamingTitle}
@@ -1757,7 +1766,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       project={props.project}
       fallbackProjects={projectIconFallbacks}
       className={cn(
-        "size-4 shrink-0",
+        compact ? "size-5 shrink-0" : "size-4 shrink-0",
         variant === "outline" &&
           variantAction === "unsettle" &&
           `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
@@ -1838,7 +1847,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel dot={compact} topStatus={topStatus} status={status} thread={thread} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2421,10 +2430,32 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
+            compact &&
+              "grid grid-cols-[max-content_1.25rem_minmax(0,1fr)] grid-rows-2 gap-x-2 gap-y-1",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
         >
+          {compact && (
+            <>
+              <div
+                data-testid="queue-rank"
+                className="row-span-2 grid min-w-7 grid-rows-2 items-center gap-1 text-center text-xs tabular-nums"
+              >
+                <span className="font-medium text-muted-foreground">#{props.queuePosition}</span>
+                <span className={cn("font-semibold", priorityColor[priority?.level ?? "P2"])}>
+                  {priority?.level ?? "P2"}
+                </span>
+              </div>
+              <span
+                className="row-span-2 flex items-center justify-center"
+                role="img"
+                aria-label={props.projectDisplayName ?? gt`Project`}
+              >
+                {projectFavicon ?? props.projectDisplayName?.slice(0, 1)}
+              </span>
+            </>
+          )}
           <div
             className={cn(
               "flex min-w-0 gap-1.5",
@@ -2440,30 +2471,15 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               )}
             >
               {draftIndicator}
-              {props.queuePosition !== undefined && (
-                <span className="shrink-0 text-xs font-medium tabular-nums text-muted-foreground">
-                  #{props.queuePosition}
-                </span>
-              )}
               {!compact && renderLine("top", topTokens.slice(0, leadingTopTokens))}
               {/* Left of the status slot, the pin would slide when hover swaps the
                   label for the wider row controls. */}
-              {pinIndicator}
+              {!compact && pinIndicator}
               {hostPressureIcon}
               {compact ? (
-                <>
-                  <span
-                    className={cn(
-                      "shrink-0 text-xs font-semibold",
-                      priorityColor[priority?.level ?? "P2"],
-                    )}
-                  >
-                    {priority?.level ?? "P2"}
-                  </span>
-                  <span dir="auto" className="truncate text-sm font-medium">
-                    {nextAction?.text ?? thread.title}
-                  </span>
-                </>
+                <span dir="auto" className="truncate text-sm font-medium">
+                  {nextAction?.text ?? topic}
+                </span>
               ) : (
                 renderLine("top", topTokens.slice(leadingTopTokens))
               )}
@@ -2568,7 +2584,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           {middleFolds ? null : (
             <div
               className={cn(
-                "mt-1 flex min-w-0 gap-1.5 overflow-x-clip",
+                "flex min-w-0 gap-1.5 overflow-x-clip",
+                !compact && "mt-1",
                 LINE_BADGE_ROOM_CLASS_NAME,
                 titleWraps && titleLine === "middle"
                   ? titleGrows
@@ -2579,40 +2596,52 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             >
               {compact ? (
                 <>
-                  {projectFavicon}
-                  <span className="max-w-[40%] truncate text-xs text-secondary-label">
-                    {props.projectDisplayName}
-                  </span>
-                  {effort && (
-                    <span className="shrink-0 text-xs tabular-nums text-secondary-label">
-                      {nextAction?.effort === "under-2" ? "⚡" : ""}
-                      {effort}
-                    </span>
-                  )}
+                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip text-xs text-muted-foreground">
+                    {pinIndicator}
+                    {effort && (
+                      <span className="shrink-0 tabular-nums text-foreground/80">
+                        {nextAction?.effort === "under-2" ? "⚡" : ""}
+                        {effort}
+                      </span>
+                    )}
+                    {shows("pullRequest") && prBadge}
+                    {nextAction && topic !== nextAction.text && (
+                      <span
+                        dir="auto"
+                        className={cn(
+                          "truncate",
+                          (effort || showPin || prBadge) && "border-s border-border ps-1.5",
+                        )}
+                      >
+                        {topic}
+                      </span>
+                    )}
+                  </div>
                   {nextDate && (
                     <span
+                      data-testid="queue-date"
                       className={cn(
-                        "shrink-0 text-xs tabular-nums",
-                        late && nextDate === delivery?.date
-                          ? "text-destructive"
-                          : "text-muted-foreground",
+                        "flex shrink-0 items-baseline gap-1 text-xs tabular-nums",
+                        nextDate === delivery?.date
+                          ? late
+                            ? "text-destructive"
+                            : "font-medium text-warning-foreground"
+                          : "text-foreground/85",
                       )}
                     >
-                      {nextDate === delivery?.date ? gt`Due` : gt`Target`}{" "}
+                      <span
+                        className={cn(
+                          "text-2xs",
+                          nextDate !== delivery?.date && "text-muted-foreground",
+                        )}
+                      >
+                        {nextDate === delivery?.date ? gt`Due` : gt`Target`}
+                      </span>
                       {new Date(nextDate + "T00:00:00").toLocaleDateString(undefined, {
                         month: "short",
                         day: "numeric",
                       })}
                     </span>
-                  )}
-                  <span className="min-w-0 flex-1 truncate text-xs text-muted-foreground">
-                    {nextAction ? thread.title : null}
-                  </span>
-                  {renderLine(
-                    "bottom",
-                    [...props.layout.top, ...props.layout.middle, ...props.layout.bottom].filter(
-                      (token) => token.id === "pullRequest" || token.id === "agents",
-                    ),
                   )}
                 </>
               ) : (
