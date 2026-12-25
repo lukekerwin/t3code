@@ -22,7 +22,8 @@ import {
   priorityColor,
   type PriorityCounts,
   priorityRank,
-  executionRank,
+  executionBreakdown,
+  queueContext,
   nextAccountDate,
 } from "../../sidebarPriority";
 import { persistPriority } from "../../hooks/useSettings";
@@ -213,6 +214,7 @@ export function useSidebarTabs(input: {
   const storedTabId = useQueueType((state) => state.id);
   const [background, setBackground] = useState(false);
   const references = new Set<string>();
+  const factors = new Map<string, ReturnType<typeof executionBreakdown>>();
   const candidates: { key: string; score: number; createdAt: string }[] = [];
   const enabled = tabs.length > 0;
   const [selectedPriority, setSelectedPriority] = useState<PriorityLevel | null>(null);
@@ -375,16 +377,16 @@ export function useSidebarTabs(input: {
       const eligible = !reference && matchesWorkFilter("actionable", view, false);
       if (actionable) needsYou.add(key);
       const settings = input.serverConfigs.get(thread.environmentId)?.settings;
-      const score =
-        priorityRank(level, workflow, actionable, now) +
-        executionRank(
-          priorityFor(thread)?.reason,
-          settings?.threadDueDates?.[thread.id]?.date,
-          settings?.threadTargets?.[thread.id]?.date,
-          now,
-          quickWins.has(key),
-          view === "send",
-        );
+      const breakdown = executionBreakdown(
+        priorityFor(thread)?.reason,
+        settings?.threadDueDates?.[thread.id]?.date,
+        settings?.threadTargets?.[thread.id]?.date,
+        now,
+        quickWins.has(key),
+        view === "send",
+      );
+      const score = priorityRank(level, workflow, actionable, now) + breakdown.score;
+      if (eligible) factors.set(key, breakdown);
       ranks.set(key, score);
       if (eligible) candidates.push({ key, score, createdAt: thread.createdAt });
       if (reference) references.add(key);
@@ -404,6 +406,33 @@ export function useSidebarTabs(input: {
     }
   }
   const positions = globalQueuePositions(candidates);
+  const context = queueContext(
+    positions,
+    ranks,
+    new Map(candidates.map((c) => [c.key, c.createdAt])),
+  );
+  const explain = (key: string) => {
+    const item = context.get(key);
+    const f = factors.get(key);
+    if (!item || !f) return undefined;
+    const signals = [
+      f.impact && gt`Customer impact`,
+      f.commitment && gt`Commitment`,
+      f.delivery === 0 && gt`Past due`,
+      f.delivery === 0.25 && gt`Due today`,
+      f.delivery === 0.5 && gt`Due tomorrow`,
+      f.waiting && (f.send ? gt`Ready to send` : gt`Waiting on us`),
+      f.quick && gt`Under 2 min`,
+      f.progress === 0 && gt`Past target`,
+      f.progress === 0.25 && gt`Target today`,
+      f.progress === 0.5 && gt`Target tomorrow`,
+    ].filter(Boolean);
+    if (item.tie === "age") signals.push(gt`Tied items use oldest first`);
+    if (item.tie === "id") signals.push(gt`Same time and score, ordered by thread ID`);
+    return [gt`${{ position: item.index }} of ${{ total: item.total }} in tier`, ...signals].join(
+      " · ",
+    );
+  };
   const resetQueue = () => {
     setFocusKey("");
     setReplies(false);
@@ -450,6 +479,7 @@ export function useSidebarTabs(input: {
     workFilter,
     needsYou: (thread: TabThread) => needsYou.has(threadKeyOf(thread)),
     positions,
+    explain,
     rank: enabled
       ? (thread: TabThread) =>
           positions.get(threadKeyOf(thread)) ??

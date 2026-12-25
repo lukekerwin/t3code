@@ -4133,6 +4133,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         <MemoSortableThreadRow
                           key={threadKey}
                           queuePosition={sidebarTabs.positions.get(threadKey)}
+                          queueReason={sidebarTabs.explain(threadKey)}
                           sortableId={threadKey}
                           contextDrag={isContextDrag}
                           sortableDisabled={

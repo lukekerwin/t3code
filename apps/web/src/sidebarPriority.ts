@@ -88,7 +88,7 @@ export function rankFolders<T, G extends { pinned: boolean; archived: boolean }>
 
 // Keep the whole tie-break within one priority level. Only explicit reason labels
 // carry impact or commitment evidence. Never infer urgency from a thread title.
-export function executionRank(
+export function executionBreakdown(
   reason: string | undefined,
   due: string | undefined,
   target: string | undefined,
@@ -99,12 +99,52 @@ export function executionRank(
   const impact = reason?.startsWith("Customer impact:") ?? false;
   const commitment = !!due || !!reason?.startsWith("Commitment:");
   const waiting = send || !!reason?.startsWith("Waiting on us:");
-  return (
+  const delivery = dateRank(due, now);
+  const progress = dateRank(target, now);
+  const score =
     (impact ? 0 : 0.5) +
     (commitment ? 0 : 0.25) +
-    dateRank(due, now) / 8 +
+    delivery / 8 +
     (waiting ? 0 : 0.025) +
     (quick ? 0 : 0.01) +
-    dateRank(target, now) / 256
-  );
+    progress / 256;
+  return { score, impact, commitment, delivery, waiting, quick, send, progress };
+}
+
+export function executionRank(...args: Parameters<typeof executionBreakdown>) {
+  return executionBreakdown(...args).score;
+}
+
+// Positions are already in global order. Count peers before narrowing the list.
+export function queueContext(
+  positions: ReadonlyMap<string, number>,
+  scores: ReadonlyMap<string, number>,
+  created: ReadonlyMap<string, string>,
+) {
+  const tiers = new Map<number, number>();
+  const ties = new Map<number, number>();
+  const times = new Map<number, Set<string>>();
+  for (const key of positions.keys()) {
+    const score = scores.get(key)!;
+    const tier = Math.floor(score);
+    tiers.set(tier, (tiers.get(tier) ?? 0) + 1);
+    ties.set(score, (ties.get(score) ?? 0) + 1);
+    const dates = times.get(score) ?? new Set<string>();
+    dates.add(created.get(key)!);
+    times.set(score, dates);
+  }
+  const counts = new Map<number, number>();
+  const result = new Map<string, { index: number; total: number; tie: "age" | "id" | null }>();
+  for (const key of positions.keys()) {
+    const score = scores.get(key)!;
+    const tier = Math.floor(score);
+    const index = (counts.get(tier) ?? 0) + 1;
+    counts.set(tier, index);
+    result.set(key, {
+      index,
+      total: tiers.get(tier)!,
+      tie: ties.get(score) === 1 ? null : times.get(score)!.size === 1 ? "id" : "age",
+    });
+  }
+  return result;
 }

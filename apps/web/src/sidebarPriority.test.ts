@@ -1,6 +1,8 @@
 import { expect, it } from "vite-plus/test";
 import {
   executionRank,
+  executionBreakdown,
+  queueContext,
   priorityRank,
   rankFolders,
   dateRank,
@@ -71,4 +73,37 @@ it("orders work within a level without crossing priority boundaries", () => {
   expect(scores).toEqual(scores.toSorted((a, b) => a - b));
   expect(new Set(scores).size).toBe(scores.length);
   expect(Math.max(...scores)).toBeLessThan(1);
+});
+
+it("explains the same score used for sorting and separates targets from commitments", () => {
+  const now = "2026-12-25T12:00:00";
+  const target = executionBreakdown(undefined, undefined, "2026-12-24", now, true, false);
+  expect(target).toMatchObject({ progress: 0, delivery: 0.75, commitment: false, quick: true });
+  const due = executionBreakdown(
+    "Customer impact: outage",
+    "2026-12-26",
+    undefined,
+    now,
+    false,
+    true,
+  );
+  expect(due).toMatchObject({
+    delivery: 0.5,
+    impact: true,
+    commitment: true,
+    waiting: true,
+    send: true,
+  });
+  expect(due.score).toBeLessThan(target.score);
+});
+it("counts tier positions before filtering and distinguishes stable ties", () => {
+  const keys = ["a", "b", "c", "d", "e"];
+  const result = queueContext(
+    new Map(keys.map((k, i) => [k, i + 1])),
+    new Map(keys.map((k, i) => [k, [0.1, 1.1, 1.1, 1.4, 1.4][i]!])),
+    new Map(keys.map((k, i) => [k, i < 3 ? k : "same"])),
+  );
+  expect(result.get("a")).toEqual({ index: 1, total: 1, tie: null });
+  expect(result.get("c")).toEqual({ index: 2, total: 4, tie: "age" });
+  expect(result.get("e")).toEqual({ index: 4, total: 4, tie: "id" });
 });

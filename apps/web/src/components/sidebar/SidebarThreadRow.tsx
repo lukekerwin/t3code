@@ -358,12 +358,16 @@ export function QueueDateBadge({ date, delivery }: { date: string; delivery: boo
 
 // Format dates only when the shared hover card actually mounts.
 export function HandoffDetails({
+  queuePosition,
+  queueReason,
   action,
   priority,
   delivery,
   target,
   workflow,
 }: {
+  queuePosition?: number | undefined;
+  queueReason?: string | undefined;
   action: ThreadNextAction | null | undefined;
   priority: ServerSettings["threadPriorities"][string] | undefined;
   delivery: ServerSettings["threadDueDates"][string] | undefined;
@@ -371,7 +375,7 @@ export function HandoffDetails({
   workflow: ThreadWorkflow | null | undefined;
 }) {
   const gt = useGT();
-  if (!action && !priority && !delivery && !target && !workflow) return null;
+  if (!queuePosition && !action && !priority && !delivery && !target && !workflow) return null;
   const day = (date: string) =>
     new Date(date + "T00:00:00").toLocaleDateString(undefined, {
       month: "short",
@@ -410,13 +414,38 @@ export function HandoffDetails({
         </div>
       )}
       <dl className="grid gap-2 empty:hidden">
-        {priority && (
-          <div className="flex items-baseline gap-2">
-            <dt className={cn("shrink-0 font-semibold", priorityColor[priority.level])}>
-              {priority.level}
+        {queuePosition && queueReason ? (
+          <div className="grid gap-0.5">
+            <dt className="flex items-baseline justify-between gap-2 font-medium text-foreground">
+              <span>{gt`Why #${{ position: queuePosition }}`}</span>
+              <span className={priorityColor[priority?.level ?? "P2"]}>
+                {priority?.level ?? "P2"}{" "}
+                {priority?.manual ? gt`Manual` : priority ? gt`Automatic` : gt`Default`}
+              </span>
             </dt>
-            <dd>{priority.manual ? gt`Manual priority` : priority.reason || gt`Priority`}</dd>
+            <dd className="text-foreground/85">{queueReason}</dd>
+            {priority?.reason && <dd>{priority.reason}</dd>}
+            {action && (
+              <dd className="text-2xs">
+                {gt`Handoff updated`}{" "}
+                {new Date(action.updatedAt).toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </dd>
+            )}
           </div>
+        ) : (
+          priority && (
+            <div className="flex items-baseline gap-2">
+              <dt className={cn("shrink-0 font-semibold", priorityColor[priority.level])}>
+                {priority.level}
+              </dt>
+              <dd>{priority.manual ? gt`Manual priority` : priority.reason || gt`Priority`}</dd>
+            </div>
+          )
         )}
         {delivery && timing(gt`Due date`, day(delivery.date), delivery.reason)}
         {target && timing(gt`Progress target`, day(target.date), target.reason)}
@@ -1071,6 +1100,7 @@ type SidebarThreadRowProps = {
   onCommitRename: (threadRef: ScopedThreadRef, title: string) => void;
   onCancelRename: () => void;
   queuePosition?: number | undefined;
+  queueReason?: string | undefined;
   isRenaming: boolean;
   renamingTitle: string;
   onContextMenu: (
@@ -1355,6 +1385,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     <SidebarThreadTooltip
       workflowDetail={
         <HandoffDetails
+          queuePosition={props.queuePosition}
+          queueReason={props.queueReason}
           action={nextAction}
           priority={priority}
           delivery={delivery}

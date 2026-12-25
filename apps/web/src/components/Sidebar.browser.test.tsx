@@ -1976,3 +1976,21 @@ it("changes a zero-padded queue badge at each local midnight without remounting"
     "bg-destructive/5",
   );
 });
+
+it("explains ranked rows even without a handoff or an explicit priority", async () => {
+  await using screen = await render(
+    <HandoffDetails
+      queuePosition={7}
+      queueReason="2 of 5 in tier"
+      action={null}
+      priority={null}
+      delivery={null}
+      target={null}
+      workflow={null}
+    />,
+  );
+  expect(screen.container.textContent).toContain("Why #7");
+  expect(screen.container.textContent).toContain("P2 Default");
+  expect(screen.container.textContent).toContain("2 of 5 in tier");
+  expect(screen.container.textContent).not.toContain("Handoff updated");
+});
