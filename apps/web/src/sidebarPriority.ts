@@ -1,4 +1,5 @@
-import type { PriorityLevel, ThreadWorkflow } from "@t3tools/contracts/settings";
+import type { WorkView } from "./sidebarTabs";
+import type { PriorityLevel } from "@t3tools/contracts/settings";
 
 export const priorityColor = {
   P0: "text-red-500",
@@ -42,23 +43,10 @@ export function dateRank(date: string | undefined, now: string) {
   return day.getTime() === start.getTime() ? 0.5 : 0.75;
 }
 
-// Keep T3's existing sort order for ties. Only active rows reach this stage.
-export function priorityRank(
-  level: PriorityLevel | undefined,
-  workflow: ThreadWorkflow | null | undefined,
-  needsAttention: boolean,
-  now: string,
-) {
-  const priority = { P0: 0, P1: 1, P2: 2, P3: 3 }[level ?? "P2"];
-  if (needsAttention) return priority;
-  if (workflow?.status === "done") return 8 + priority;
-  if (
-    workflow?.status === "pr-review" ||
-    ((workflow?.status === "meeting" || workflow?.status === "waiting") &&
-      (!workflow.followUpAt || Date.parse(workflow.followUpAt) > Date.parse(now)))
-  )
-    return 4 + priority;
-  return priority;
+// Availability changes the filter, not the priority of an unfinished thread.
+export function priorityRank(level: PriorityLevel | undefined, view: WorkView) {
+  const tier = { P0: 0, P1: 1, P2: 2, P3: 3 }[level ?? "P2"];
+  return view === "done" ? 4 + tier : tier;
 }
 
 export function rankFolders<T, G extends { pinned: boolean; archived: boolean }>(

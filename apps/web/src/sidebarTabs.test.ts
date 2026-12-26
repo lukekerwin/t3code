@@ -269,3 +269,12 @@ it("keeps open work through transitions and hides snoozed and settled rows", () 
   }
   expect(matchesWorkFilter("quick", "working", true)).toBe(false);
 });
+
+it("filters by availability independently of open queue membership", () => {
+  for (const view of ["working", "done", "waiting", "actionable", "send"] as const) {
+    expect(matchesWorkFilter("open", view, false)).toBe(true);
+    expect(matchesWorkFilter("actionable", view, false)).toBe(
+      view === "actionable" || view === "send",
+    );
+  }
+});

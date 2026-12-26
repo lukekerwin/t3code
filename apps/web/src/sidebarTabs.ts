@@ -111,7 +111,7 @@ export function assignSidebarTabs(input: {
 }
 
 export type WorkView = "working" | "done" | "send" | "actionable" | "waiting" | "all";
-export type WorkFilter = "send" | "open" | "waiting" | "all" | "quick";
+export type WorkFilter = "actionable" | "send" | "open" | "waiting" | "all" | "quick";
 export const effortLabels = {
   "under-2": "<2m",
   "2-5": "2–5m",
@@ -135,6 +135,7 @@ export function currentNextAction(
 }
 export function matchesWorkFilter(filter: WorkFilter, view: WorkView | undefined, quick: boolean) {
   const actionable = view === "actionable" || view === "send";
+  if (filter === "actionable") return actionable;
   if (filter === "quick") return actionable && quick;
   if (filter === "open") return view !== undefined && view !== "all";
   return filter === "all" || view === filter;
@@ -183,7 +184,12 @@ export function threadWorkView(
   workflow?: ThreadWorkflow | null,
 ): { view: WorkView; attention: boolean } {
   const hidden = { view: "all", attention: false } as const;
-  if (thread.archivedAt !== null || effectiveSnoozed(thread, { now })) return hidden;
+  if (
+    thread.settledOverride === "settled" ||
+    thread.archivedAt !== null ||
+    effectiveSnoozed(thread, { now })
+  )
+    return hidden;
   const row = { ...thread, lastVisitedAt };
   const status = resolveThreadListRowStatus(row);
   if (status === "waiting") return { view: "waiting", attention: false };
@@ -198,7 +204,6 @@ export function threadWorkView(
       return { view: "working", attention: false };
     return { view: "actionable", attention: true };
   }
-  if (thread.settledOverride === "settled") return hidden;
   if (workflow?.status === "done" || workflow?.status === "working")
     return { view: workflow.status, attention: false };
   const attention = workflow ? workflowNeedsAttention(workflow, now) : hasUnseenCompletion(row);

@@ -82,7 +82,7 @@ it("switches work views independently from priority", async () => {
   }
   await using screen = await render(<Controls />);
   const work = page.getByRole("group", { name: "Work status" });
-  for (const name of ["Open", "Quick wins", "Send", "Waiting", "All", "Open"]) {
+  for (const name of ["Open", "Actionable", "Quick wins", "Send", "Waiting", "All", "Open"]) {
     const button = work.getByRole("button", { name });
     await button.click();
     await expect.element(button).toHaveAttribute("aria-pressed", "true");

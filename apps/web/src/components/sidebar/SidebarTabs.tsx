@@ -143,6 +143,7 @@ export function SidebarWorkFilter({
           next === "send" ||
           next === "quick" ||
           next === "open" ||
+          next === "actionable" ||
           next === "waiting" ||
           next === "all"
         )
@@ -151,6 +152,9 @@ export function SidebarWorkFilter({
     >
       <Toggle value="open">
         <span className="truncate text-xs">{gt`Open`}</span>
+      </Toggle>
+      <Toggle value="actionable">
+        <span className="truncate text-xs">{gt`Actionable`}</span>
       </Toggle>
       <Tooltip>
         <TooltipTrigger
@@ -222,7 +226,6 @@ export function useSidebarTabs(input: {
   const [selectedWork, setSelectedWork] = useState<WorkFilter>("open");
   const workFilter = enabled ? selectedWork : "all";
   const workViews = new Map<string, WorkView>();
-  const working: SidebarThreadSummary[] = [];
   const quickWins = new Set<string>();
   const priorityFilter = enabled ? selectedPriority : null;
   const activeTabId = tabs.find((tab) => tab.id === storedTabId)?.id ?? null;
@@ -358,7 +361,6 @@ export function useSidebarTabs(input: {
         countAccountThread(account, tabId, actionable, priorityFor(thread)?.level);
       }
       workViews.set(key, view);
-      if (view === "working") working.push(thread);
       const action = input.serverConfigs.get(thread.environmentId)?.settings.threadNextActions?.[
         thread.id
       ];
@@ -377,8 +379,8 @@ export function useSidebarTabs(input: {
         assigned: !!level || !!workflow || !!dateFor(thread),
         hasAction: !!handoff || (view === "working" && !!action),
       });
-      const eligible = !reference && (view === "actionable" || view === "send");
-      if (actionable) needsYou.add(key);
+      const eligible = !reference && matchesWorkFilter("open", view, false);
+      if (actionable || handoff || view === "send") needsYou.add(key);
       const settings = input.serverConfigs.get(thread.environmentId)?.settings;
       const breakdown = executionBreakdown(
         priorityFor(thread)?.reason,
@@ -388,7 +390,7 @@ export function useSidebarTabs(input: {
         quickWins.has(key),
         view === "send",
       );
-      const score = priorityRank(level, workflow, actionable, now) + breakdown.score;
+      const score = priorityRank(level, view) + breakdown.score;
       if (eligible) factors.set(key, breakdown);
       ranks.set(key, score);
       if (eligible) candidates.push({ key, score, createdAt: thread.createdAt });
@@ -410,22 +412,9 @@ export function useSidebarTabs(input: {
   }
   const positions = globalQueuePositions(candidates);
   const open = workFilter === "open" && !background;
-  const started = (t: SidebarThreadSummary) =>
-    Date.parse(t.latestRun?.requestedAt ?? t.latestUserAuthoredMessageAt ?? t.createdAt);
-  const workingOrder = new Map(
-    working.sort((a, b) => started(b) - started(a)).map((t, i) => [threadKeyOf(t), i]),
-  );
   function rank(thread: TabThread) {
     const key = threadKeyOf(thread);
-    const score = ranks.get(key) ?? 2;
-    const base = positions.size + 1;
-    if (open) {
-      const view = workViews.get(key);
-      if (view === "working") return base + workingOrder.get(key)!;
-      if (view === "waiting" || view === "done")
-        return base + working.length + (view === "done" ? 16 : 0) + score;
-    }
-    return positions.get(key) ?? base + score;
+    return positions.get(key) ?? positions.size + 1 + (ranks.get(key) ?? 2);
   }
   const context = queueContext(
     positions,
@@ -437,6 +426,7 @@ export function useSidebarTabs(input: {
     const f = factors.get(key);
     if (!item || !f) return undefined;
     const signals = [
+      workViews.get(key) === "done" && gt`Done items follow unfinished work`,
       f.impact && gt`Customer impact`,
       f.commitment && gt`Commitment`,
       f.delivery === 0 && gt`Past due`,
@@ -503,10 +493,6 @@ export function useSidebarTabs(input: {
     explain,
     rank: enabled ? rank : null,
     open,
-    section(key: string) {
-      const view = workViews.get(key);
-      return view === "working" || view === "waiting" || view === "done" ? view : "needs";
-    },
     narrowScope: (scope: ReadonlySet<string> | null) =>
       enabled && activeTabId !== null ? intersectTabScope(scope, activeTabProjectKeys) : scope,
     filterThreads: <T extends TabThread>(threads: ReadonlyArray<T>): ReadonlyArray<T> =>
@@ -520,6 +506,7 @@ export function useSidebarTabs(input: {
                 matchesPriority(priorityFilter, priorityFor(thread)?.level)
               );
             if (workFilter !== "all" && references.has(key)) return false;
+            if (workFilter === "actionable" && !needsYou.has(key)) return false;
             if (!matchesWorkFilter(workFilter, workViews.get(key), quickWins.has(key)))
               return false;
             if (priorityFilter && !matchesPriority(priorityFilter, priorityFor(thread)?.level))

@@ -1732,6 +1732,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
     excludedEnvironmentIds,
   );
   const hideDrafts =
+    sidebarTabs.workFilter === "actionable" ||
     sidebarTabs.workFilter === "send" ||
     sidebarTabs.workFilter === "quick" ||
     sidebarTabs.workFilter === "waiting" ||
@@ -4261,16 +4262,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                         onFileDropDraft={handleFileDrop}
                       />,
                     ];
-                    const groups = new Map<string, { first: string; count: number }>();
-                    if (sidebarTabs.open && !projectFolders) {
-                      for (const thread of activeThreads) {
-                        const key = threadShellKey(thread);
-                        const group = sidebarTabs.section(key);
-                        const entry = groups.get(group);
-                        if (entry) entry.count++;
-                        else groups.set(group, { first: key, count: 1 });
-                      }
-                    }
                     for (const item of sidebarListItems) {
                       if (item.kind === "group") {
                         const outline = groupOutlines.get(item.key);
@@ -4359,29 +4350,6 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                       if (item.kind === "thread") {
                         // Folders draw active rows in their own place below.
                         if (projectFolders !== null && item.section === "active") continue;
-                        if (groups.size && item.section === "active") {
-                          const group = sidebarTabs.section(item.key);
-                          const entry = groups.get(group);
-                          if (entry?.first === item.key) {
-                            const label =
-                              group === "working"
-                                ? gt`Working`
-                                : group === "waiting"
-                                  ? gt`Waiting`
-                                  : group === "done"
-                                    ? gt`Done`
-                                    : gt`Needs you`;
-                            items.push(
-                              <div
-                                key={"open-section-" + group}
-                                className="mx-3 mt-2 mb-1 flex items-center gap-2 text-xs font-medium text-muted-foreground"
-                              >
-                                {label} · {entry.count}
-                                <span className="h-px flex-1 bg-border/60" />
-                              </div>,
-                            );
-                          }
-                        }
                         if (!item.hidden)
                           items.push(renderThreadRow(threadByKey.get(item.key)!, item.section));
                         continue;

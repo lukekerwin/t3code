@@ -1851,6 +1851,7 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     { ...threadShell(assistant.id, 4), hasPendingApprovals: true },
     {
       ...threadShell(client.id, 5),
+      createdAt: "2001-01-01T00:00:00Z",
       remoteWorking: true,
       latestUserAuthoredMessageAt: "2026-12-24T09:00:00Z",
     },
@@ -1888,15 +1889,34 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     </SidebarProvider>,
   );
   const content = () => screen.container.textContent;
-  expect(content()).toContain("Global queue · 3");
-  expect(content()).toContain("Needs you · 3");
-  expect(content()).toContain("Working · 2");
-  expect(content()).toMatch(/Thread 4.*Working · 2.*Thread 6.*Thread 5/s);
+  expect(content()).toContain("Global queue · 5");
+  expect(content()).not.toContain("Working · 2");
+  const ranks = () =>
+    Array.from(
+      screen.container.querySelectorAll('[data-testid="queue-rank"]'),
+      (el) => el.textContent,
+    );
+  expect(ranks()).toEqual(["#1", "#2", "#3", "#4", "#5"]);
+  const rankOf = (label: string) =>
+    Array.from(screen.container.querySelectorAll('[data-testid="queue-rank"]')).find((el) =>
+      el.closest("[data-sidebar-row]")?.textContent?.includes(label),
+    )?.textContent;
+  const approvalRank = rankOf("Thread 4");
+  expect(approvalRank).toBeTruthy();
+  expect(rankOf("Thread 5")).toBeTruthy();
+  expect(rankOf("Thread 6")).toBeTruthy();
+  await page.getByRole("button", { name: "Actionable" }).click();
+  await vi.waitFor(() => expect(content()).not.toContain("Thread 5"));
+  expect(content()).not.toContain("Thread 6");
+  expect(rankOf("Thread 4")).toBe(approvalRank);
+  await page.getByRole("button", { name: "Open", exact: true }).click();
+  const buildRank = rankOf("Review the revised");
+  expect(buildRank).toBeTruthy();
   expect(content()).toContain("Background · 1");
   expect(content()).not.toContain("Thread 3");
   expect(content()).toContain("Thread 4");
   await page.getByRole("combobox", { name: "Work type" }).selectOptions("builds");
-  expect(content()).toContain("#2");
+  await vi.waitFor(() => expect(ranks()).toEqual([buildRank]));
   const row = screen
     .getByTestId("queue-date")
     .element()
