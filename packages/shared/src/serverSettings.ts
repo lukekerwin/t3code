@@ -495,7 +495,7 @@ export function applyServerSettingsPatch(
   const priorities = { ...current.threadPriorities };
   for (const [id, next] of Object.entries(threadPriorities ?? {})) {
     if (next === null) delete priorities[id];
-    else if (next.manual || !priorities[id]?.manual) priorities[id] = next;
+    else priorities[id] = next;
   }
   const workflows = { ...current.threadWorkflows };
   for (const [id, next] of Object.entries(threadWorkflows ?? {})) {

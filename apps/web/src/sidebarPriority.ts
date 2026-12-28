@@ -49,6 +49,19 @@ export function priorityRank(level: PriorityLevel | undefined, view: WorkView) {
   return view === "done" ? 4 + tier : tier;
 }
 
+// Keep emergencies ahead of pinned work. Preserve the original tier for filters.
+export function queueScore(
+  level: PriorityLevel | undefined,
+  view: WorkView,
+  pinned: boolean,
+  fraction: number,
+) {
+  const tier = priorityRank(level, view);
+  if (tier === 0) return fraction;
+  if (pinned && view !== "done") return 1 + (tier - 1 + fraction) / 3;
+  return tier + 1 + fraction;
+}
+
 export function rankFolders<T, G extends { pinned: boolean; archived: boolean }>(
   folders: Array<{ group: G; threads: T[] }>,
   rank: ((t: T) => number) | null,

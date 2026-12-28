@@ -4,6 +4,7 @@ import {
   executionBreakdown,
   queueContext,
   priorityRank,
+  queueScore,
   rankFolders,
   dateRank,
   nextAccountDate,
@@ -90,4 +91,18 @@ it("counts tier positions before filtering and distinguishes stable ties", () =>
   expect(result.get("a")).toEqual({ index: 1, total: 1, tie: null });
   expect(result.get("c")).toEqual({ index: 2, total: 4, tie: "age" });
   expect(result.get("e")).toEqual({ index: 4, total: 4, tie: "id" });
+});
+
+it("keeps pins after active emergencies and before ordinary work, with done last", () => {
+  const scores = [
+    queueScore("P0", "working", false, 0.99),
+    queueScore("P1", "waiting", true, 0.99),
+    queueScore("P2", "send", true, 0),
+    queueScore("P3", "actionable", true, 0.99),
+    queueScore("P1", "actionable", false, 0),
+    queueScore("P3", "waiting", false, 0.99),
+    queueScore("P0", "done", true, 0),
+  ];
+  expect(scores).toEqual(scores.toSorted((a, b) => a - b));
+  expect(new Set(scores).size).toBe(scores.length);
 });

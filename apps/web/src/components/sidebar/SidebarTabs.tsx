@@ -21,7 +21,7 @@ import {
   matchesPriority,
   priorityColor,
   type PriorityCounts,
-  priorityRank,
+  queueScore,
   executionBreakdown,
   queueContext,
   nextAccountDate,
@@ -390,7 +390,7 @@ export function useSidebarTabs(input: {
         quickWins.has(key),
         view === "send",
       );
-      const score = priorityRank(level, view) + breakdown.score;
+      const score = queueScore(level, view, !!thread.pinnedAt, breakdown.score);
       if (eligible) factors.set(key, breakdown);
       ranks.set(key, score);
       if (eligible) candidates.push({ key, score, createdAt: thread.createdAt });
@@ -426,6 +426,7 @@ export function useSidebarTabs(input: {
     const f = factors.get(key);
     if (!item || !f) return undefined;
     const signals = [
+      Math.floor(ranks.get(key)!) === 1 && gt`Pinned after P0`,
       workViews.get(key) === "done" && gt`Done items follow unfinished work`,
       f.impact && gt`Customer impact`,
       f.commitment && gt`Commitment`,

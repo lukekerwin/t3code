@@ -60,6 +60,7 @@ describe("personal sidebar instructions", () => {
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "t3_dates_read / t3_dates_set");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "Bundle related decisions");
     assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "~/Projects/Assistant/CLOSEOUT.md");
+    assert.include(T3_CODE_ORCHESTRATION_INSTRUCTIONS, "even hand-set priorities");
     for (const section of t3CodeOrchestrationSections()) {
       assert.isBelow(Buffer.byteLength(section, "utf8"), 4000);
     }

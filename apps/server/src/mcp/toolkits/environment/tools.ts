@@ -244,7 +244,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_priority_read", {
     ...shared,
     description:
-      "Read this or another thread’s priority, reason and manual lock. Null sorts as P2.",
+      "Read this or another thread’s priority, reason and whether it was set by hand. Null sorts as P2.",
     parameters: Schema.Struct(sidebarTarget),
     success: Schema.Struct({ threadId: ThreadId, priority: Schema.NullOr(ThreadPriority) }),
   })
@@ -253,7 +253,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_priority_set", {
     ...shared,
     description:
-      "Rank this or another thread with a short reason. P0 urgent, P1 high, P2 normal, P3 low. Returns the saved priority. Manual choices stay locked.",
+      "Rank this or another thread with a short reason. P0 urgent, P1 high, P2 normal, P3 low. Returns the saved priority. Can replace a hand-set priority. Leave pins intact.",
     parameters: Schema.Struct({ ...sidebarTarget, level: PriorityLevel, reason: WorkflowReason }),
     success: Schema.Struct({ threadId: ThreadId, priority: Schema.NullOr(ThreadPriority) }),
   }).annotate(Tool.Destructive, true),

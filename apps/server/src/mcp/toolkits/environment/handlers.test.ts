@@ -420,31 +420,30 @@ it.effect("preserves manual statuses during agent updates and removes stale reas
   }).pipe(Effect.provide(layerEnvironment({}))),
 );
 
-it.effect(
-  "priority tools preserve manual choices and allow reassessment after automatic reset",
-  () =>
-    Effect.gen(function* () {
-      const toolkit = yield* EnvironmentToolkit;
-      const settings = yield* Settings.ServerSettingsService;
-      const set = () =>
-        toolkit
-          .handle("t3_priority_set", { level: "P1", reason: "Launch blocked" })
-          .pipe(Stream.unwrap, Stream.runCollect);
-      const manual = { level: "P3", manual: true } as const;
-      yield* settings.updateSettings({
-        threadPriorities: { [threadId]: manual },
-        threadWorkflows: { [threadId]: { status: "input", manual: true } },
-      });
-      expect((yield* set()).at(-1)?.result).toEqual({ threadId, priority: manual });
-      yield* settings.updateSettings({ threadPriorities: { [threadId]: null } });
-      yield* set();
-      expect(
-        (yield* toolkit
-          .handle("t3_priority_read", { threadId })
-          .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
-      ).toEqual({ threadId, priority: { level: "P1", manual: false, reason: "Launch blocked" } });
-      expect((yield* settings.getSettings).threadWorkflows[threadId]?.status).toBe("input");
-    }).pipe(Effect.provide(layerEnvironment({}))),
+it.effect("agents can lower a manual P0 without resetting priority or changing workflow", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const set = () =>
+      toolkit
+        .handle("t3_priority_set", { level: "P2", reason: "Launch complete" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    const manual = { level: "P0", manual: true } as const;
+    yield* settings.updateSettings({
+      threadPriorities: { [threadId]: manual },
+      threadWorkflows: { [threadId]: { status: "input", manual: true } },
+    });
+    expect((yield* set()).at(-1)?.result).toEqual({
+      threadId,
+      priority: { level: "P2", manual: false, reason: "Launch complete" },
+    });
+    expect(
+      (yield* toolkit
+        .handle("t3_priority_read", { threadId })
+        .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
+    ).toEqual({ threadId, priority: { level: "P2", manual: false, reason: "Launch complete" } });
+    expect((yield* settings.getSettings).threadWorkflows[threadId]?.status).toBe("input");
+  }).pipe(Effect.provide(layerEnvironment({}))),
 );
 
 it.effect("dates stay independent and agents cannot postpone or overwrite manual dates", () =>
