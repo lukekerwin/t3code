@@ -320,30 +320,51 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       };
     }),
   ),
-  t3_dates_set: McpToolAccess.writesEnvironment(({ threadId, kind, date, reason }, check) =>
-    Effect.gen(function* () {
-      const { settings, scope } = yield* access;
-      const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
-      const update = Effect.gen(function* () {
-        const id = (yield* readThread(threadId)).projection.thread.id;
-        yield* check;
-        const saved = yield* settings
-          .updateSettings(
-            kind === "due"
-              ? { threadDueDates: { [id]: { date, manual: false, reason } } }
-              : { threadTargets: { [id]: { date, manual: false, reason } } },
-          )
-          .pipe(Effect.mapError(unavailable));
-        return {
-          threadId: id,
-          due: saved.threadDueDates[id] ?? null,
-          target: saved.threadTargets[id] ?? null,
-        };
-      });
-      return yield* scope.thread === undefined
-        ? update
-        : executor.withLock(scope.thread.threadId, update);
-    }),
+  t3_dates_set: McpToolAccess.writesEnvironment(
+    ({ threadId, kind, date, reason, expectedTargetDate }, check) =>
+      Effect.gen(function* () {
+        const { settings, scope } = yield* access;
+        const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
+        const update = Effect.gen(function* () {
+          const id = (yield* readThread(threadId)).projection.thread.id;
+          yield* check;
+          if (kind === "due" && date === null)
+            return yield* invalid("A delivery deadline cannot be cleared.");
+          let conflict = "";
+          const saved = yield* settings
+            .updateSettings(
+              kind === "due" && date !== null
+                ? { threadDueDates: { [id]: { date, manual: false, reason } } }
+                : {
+                    threadTargets: { [id]: date === null ? null : { date, manual: false, reason } },
+                  },
+              (snapshot) => {
+                if (kind === "due") return true;
+                const old = snapshot.threadTargets[id];
+                const due = snapshot.threadDueDates[id];
+                if (old?.manual) return false;
+                if (expectedTargetDate !== undefined && expectedTargetDate !== old?.date)
+                  conflict = "Target changed. Read dates and reassess.";
+                else if (date && due && date > due.date)
+                  conflict = "Progress cannot be scheduled after delivery.";
+                else if (old && (date === null || date > old.date) && !expectedTargetDate)
+                  conflict =
+                    "Read dates first and supply expectedTargetDate to move a target later or clear it.";
+                return !conflict;
+              },
+            )
+            .pipe(Effect.mapError(unavailable));
+          if (conflict) return yield* invalid(conflict);
+          return {
+            threadId: id,
+            due: saved.threadDueDates[id] ?? null,
+            target: saved.threadTargets[id] ?? null,
+          };
+        });
+        return yield* scope.thread === undefined
+          ? update
+          : executor.withLock(scope.thread.threadId, update);
+      }),
   ),
   t3_next_action_read: McpToolAccess.reads(({ threadId }) =>
     Effect.gen(function* () {

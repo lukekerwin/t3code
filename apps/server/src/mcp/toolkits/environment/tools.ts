@@ -212,11 +212,12 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_dates_set", {
     ...shared,
     description:
-      "Set or bring forward one account date (YYYY-MM-DD) with evidence. Due is a confirmed delivery deadline. Target is the latest time for progress. Neither delays work. Manual dates stay locked. Returns actual saved dates.",
+      "Set a confirmed due date or bring it earlier. Revise an automatic progress target in either direction with evidence of a changed milestone, or pass date null to clear a finished target. Read first and supply expectedTargetDate for postponement or clearing. Never roll forward unfinished work just for age. Manual dates stay locked. Dates use YYYY-MM-DD. Returns actual saved dates.",
     parameters: Schema.Struct({
       ...sidebarTarget,
       kind: Schema.Literals(["due", "target"]),
-      date: AccountDate,
+      date: Schema.NullOr(AccountDate),
+      expectedTargetDate: Schema.optionalKey(AccountDate),
       reason: WorkflowReason,
     }),
     success: datesResult,

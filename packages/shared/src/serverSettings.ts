@@ -483,7 +483,12 @@ export function applyServerSettingsPatch(
     for (const [id, next] of Object.entries(changes)) {
       const old = dates[id];
       if (next === null) delete dates[id];
-      else if (next.manual || !old || (!old.manual && next.date < old.date)) dates[id] = next;
+      else if (
+        next.manual ||
+        !old ||
+        (!old.manual && (key === "threadTargets" || next.date < old.date))
+      )
+        dates[id] = next;
     }
     return dates;
   }
