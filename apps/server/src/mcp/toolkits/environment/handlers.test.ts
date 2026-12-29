@@ -380,7 +380,7 @@ it.effect("sidebar tools read the caller, move it, and protect resets from stale
   ),
 );
 
-it.effect("preserves manual statuses during agent updates and removes stale reasons on reset", () =>
+it.effect("replaces manual statuses during agent updates and removes stale reasons on reset", () =>
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const settings = yield* Settings.ServerSettingsService;
@@ -400,7 +400,10 @@ it.effect("preserves manual statuses during agent updates and removes stale reas
     ).toEqual({ threadId, workflow: { ...meeting, manual: false } });
     const manual = { status: "blocked", reason: "Missing access", manual: true } as const;
     yield* settings.updateSettings({ threadWorkflows: { [threadId]: manual } });
-    expect((yield* set()).at(-1)?.result).toEqual({ threadId, workflow: manual });
+    expect((yield* set()).at(-1)?.result).toEqual({
+      threadId,
+      workflow: { status: "review", manual: false },
+    });
     yield* settings.updateSettings({ threadWorkflows: { [threadId]: null } });
     expect(
       (yield* toolkit
@@ -446,51 +449,58 @@ it.effect("agents can lower a manual P0 without resetting priority or changing w
   }).pipe(Effect.provide(layerEnvironment({}))),
 );
 
-it.effect(
-  "agents can revise automatic targets but cannot postpone delivery or change manual dates",
-  () =>
-    Effect.gen(function* () {
-      const toolkit = yield* EnvironmentToolkit;
-      const settings = yield* Settings.ServerSettingsService;
-      const set = (date: string, kind: "due" | "target") =>
-        toolkit
-          .handle("t3_dates_set", { date, kind, reason: "Client commitment" })
-          .pipe(Stream.unwrap, Stream.runCollect);
-      yield* set("2026-12-22", "due");
-      yield* set("2026-12-23", "due");
-      yield* set("2026-12-20", "target");
-      expect((yield* settings.getSettings).threadDueDates[threadId]?.date).toBe("2026-12-22");
-      const revise = (date: string | null, expectedTargetDate: string) =>
-        toolkit
-          .handle("t3_dates_set", {
-            date,
-            expectedTargetDate,
-            kind: "target",
-            reason: "New milestone",
-          })
-          .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
-      yield* revise("2026-12-22", "2026-12-20");
-      expect((yield* settings.getSettings).threadTargets[threadId]?.date).toBe("2026-12-22");
-      yield* revise(null, "2026-12-20");
-      yield* revise("2026-12-23", "2026-12-22");
-      expect((yield* settings.getSettings).threadTargets[threadId]?.date).toBe("2026-12-22");
-      yield* revise(null, "2026-12-22");
-      expect((yield* settings.getSettings).threadTargets[threadId]).toBeUndefined();
-      yield* set("2026-12-21", "due");
-      const manual = { manual: true, date: "2026-12-19" };
-      yield* settings.updateSettings({ threadTargets: { [threadId]: manual } });
-      yield* set("2026-12-18", "target");
-      yield* revise(null, "2026-12-19");
-      expect(
-        (yield* toolkit
-          .handle("t3_dates_read", { threadId })
-          .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
-      ).toEqual({
-        threadId,
-        due: { date: "2026-12-21", manual: false, reason: "Client commitment" },
-        target: manual,
-      });
-    }).pipe(Effect.provide(layerEnvironment({}))),
+it.effect("agents can replace manual dates with fresh reads and stale changes fail", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const settings = yield* Settings.ServerSettingsService;
+    const set = (date: string, kind: "due" | "target") =>
+      toolkit
+        .handle("t3_dates_set", { date, kind, reason: "Client commitment" })
+        .pipe(Stream.unwrap, Stream.runCollect);
+    yield* set("2026-12-22", "due");
+    yield* set("2026-12-23", "due").pipe(Effect.exit);
+    yield* set("2026-12-20", "target");
+    expect((yield* settings.getSettings).threadDueDates[threadId]?.date).toBe("2026-12-22");
+    const revise = (date: string | null, expectedTargetDate: string) =>
+      toolkit
+        .handle("t3_dates_set", {
+          date,
+          expectedTargetDate,
+          kind: "target",
+          reason: "New milestone",
+        })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
+    yield* revise("2026-12-22", "2026-12-20");
+    expect((yield* settings.getSettings).threadTargets[threadId]?.date).toBe("2026-12-22");
+    yield* revise(null, "2026-12-20");
+    yield* revise("2026-12-23", "2026-12-22");
+    expect((yield* settings.getSettings).threadTargets[threadId]?.date).toBe("2026-12-22");
+    yield* revise(null, "2026-12-22");
+    expect((yield* settings.getSettings).threadTargets[threadId]).toBeUndefined();
+    const manual = { manual: true, date: "2026-12-19" };
+    yield* settings.updateSettings({
+      threadTargets: { [threadId]: manual },
+      threadDueDates: { [threadId]: manual },
+    });
+    const due = (date: string | null, expectedDueDate: string) =>
+      toolkit
+        .handle("t3_dates_set", { date, expectedDueDate, kind: "due", reason: "Client commitment" })
+        .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
+    yield* due("2026-12-21", "2026-12-19");
+    yield* due(null, "2026-12-19");
+    yield* revise("2026-12-20", "2026-12-19");
+    expect(
+      (yield* toolkit
+        .handle("t3_dates_read", { threadId })
+        .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result,
+    ).toEqual({
+      threadId,
+      due: { date: "2026-12-21", manual: false, reason: "Client commitment" },
+      target: { date: "2026-12-20", manual: false, reason: "New milestone" },
+    });
+    yield* due(null, "2026-12-21");
+    expect((yield* settings.getSettings).threadDueDates[threadId]).toBeUndefined();
+  }).pipe(Effect.provide(layerEnvironment({}))),
 );
 
 it.effect("sets, revises and clears a thread handoff independently of workflow", () =>

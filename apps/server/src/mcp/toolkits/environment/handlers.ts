@@ -321,35 +321,41 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
     }),
   ),
   t3_dates_set: McpToolAccess.writesEnvironment(
-    ({ threadId, kind, date, reason, expectedTargetDate }, check) =>
+    ({ threadId, kind, date, reason, expectedTargetDate, expectedDueDate }, check) =>
       Effect.gen(function* () {
         const { settings, scope } = yield* access;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
         const update = Effect.gen(function* () {
           const id = (yield* readThread(threadId)).projection.thread.id;
           yield* check;
-          if (kind === "due" && date === null)
-            return yield* invalid("A delivery deadline cannot be cleared.");
           let conflict = "";
           const saved = yield* settings
             .updateSettings(
-              kind === "due" && date !== null
-                ? { threadDueDates: { [id]: { date, manual: false, reason } } }
+              kind === "due"
+                ? {
+                    threadDueDates: {
+                      [id]: date === null ? null : { date, manual: false, reason },
+                    },
+                  }
                 : {
                     threadTargets: { [id]: date === null ? null : { date, manual: false, reason } },
                   },
               (snapshot) => {
-                if (kind === "due") return true;
-                const old = snapshot.threadTargets[id];
                 const due = snapshot.threadDueDates[id];
-                if (old?.manual) return false;
+                if (kind === "due") {
+                  if (expectedDueDate !== due?.date)
+                    conflict =
+                      "Read delivery first and supply its current expectedDueDate before replacing or clearing it.";
+                  return !conflict;
+                }
+                const old = snapshot.threadTargets[id];
                 if (expectedTargetDate !== undefined && expectedTargetDate !== old?.date)
                   conflict = "Target changed. Read dates and reassess.";
                 else if (date && due && date > due.date)
                   conflict = "Progress cannot be scheduled after delivery.";
-                else if (old && (date === null || date > old.date) && !expectedTargetDate)
+                else if (old && !expectedTargetDate)
                   conflict =
-                    "Read dates first and supply expectedTargetDate to move a target later or clear it.";
+                    "Read dates first and supply expectedTargetDate to replace a target or clear it.";
                 return !conflict;
               },
             )

@@ -474,21 +474,15 @@ export function applyServerSettingsPatch(
     threadSidebarAssignments,
     ...patchForMerge
   } = patch;
-  // Guard the current value at merge time, even if an agent read stale settings.
+  // Date preconditions are checked by the tool inside the settings update.
   function mergeDates(
     key: "threadDueDates" | "threadTargets",
     changes: NonNullable<ServerSettingsPatch["threadTargets"]>,
   ) {
     const dates = { ...current[key] };
     for (const [id, next] of Object.entries(changes)) {
-      const old = dates[id];
       if (next === null) delete dates[id];
-      else if (
-        next.manual ||
-        !old ||
-        (!old.manual && (key === "threadTargets" || next.date < old.date))
-      )
-        dates[id] = next;
+      else dates[id] = next;
     }
     return dates;
   }
@@ -505,7 +499,7 @@ export function applyServerSettingsPatch(
   const workflows = { ...current.threadWorkflows };
   for (const [id, next] of Object.entries(threadWorkflows ?? {})) {
     if (next === null) delete workflows[id];
-    else if (next.manual || !workflows[id]?.manual) workflows[id] = next;
+    else workflows[id] = next;
   }
   let codexMcpToolApprovals = current.codexMcpToolApprovals;
   if (rememberCodexMcpToolApproval !== undefined) {

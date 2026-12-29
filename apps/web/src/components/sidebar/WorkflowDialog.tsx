@@ -146,7 +146,7 @@ export function WorkflowDialog({
               ))}
             </select>
           </label>
-          <p className="text-muted-foreground">{gt`Automatic clears the saved status and lets agents update it. Manual choices stay until you change them. Live activity takes priority.`}</p>
+          <p className="text-muted-foreground">{gt`Automatic clears the saved status. Agents update any status as work changes. Live activity takes priority.`}</p>
           <div className="flex gap-2">
             <label className="min-w-0 flex-1">
               {gt`Next action`}
@@ -193,7 +193,7 @@ export function WorkflowDialog({
               />
             </label>
           </div>
-          <p className="text-muted-foreground">{gt`Work can start now. Editing a date locks it. Clear it to let agents assign it again.`}</p>
+          <p className="text-muted-foreground">{gt`Work can start now. Agents can revise these dates when milestones or confirmed commitments change.`}</p>
           {needsReason && (
             <label>
               {gt`Reason`}

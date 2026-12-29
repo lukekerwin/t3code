@@ -203,7 +203,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_dates_read", {
     ...shared,
     description:
-      "Read delivery due date and next progress target, sources and manual locks. Follow-ups use t3_workflow_read.",
+      "Read delivery due date and next progress target, sources and who last set them. Follow-ups use t3_workflow_read.",
     parameters: Schema.Struct(sidebarTarget),
     success: datesResult,
   })
@@ -212,12 +212,13 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_dates_set", {
     ...shared,
     description:
-      "Set a confirmed due date or bring it earlier. Revise an automatic progress target in either direction with evidence of a changed milestone, or pass date null to clear a finished target. Read first and supply expectedTargetDate for postponement or clearing. Never roll forward unfinished work just for age. Manual dates stay locked. Dates use YYYY-MM-DD. Returns actual saved dates.",
+      "Update even hand-set dates as milestones or verified commitments change. Read first. For replacements and clears supply the saved date as expectedDueDate for due or expectedTargetDate for target. Omit on creation. Use YYYY-MM-DD or null to clear a finished target or verified retired deadline. Cite the source in reason. Never defer for age alone. Recheck target and handoff facts after delivery changes. Returns actual saved dates.",
     parameters: Schema.Struct({
       ...sidebarTarget,
       kind: Schema.Literals(["due", "target"]),
       date: Schema.NullOr(AccountDate),
       expectedTargetDate: Schema.optionalKey(AccountDate),
+      expectedDueDate: Schema.optionalKey(AccountDate),
       reason: WorkflowReason,
     }),
     success: datesResult,
@@ -261,7 +262,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_workflow_read", {
     ...shared,
     description:
-      "Read saved workflow status for this or another thread. Null means automatic runtime display. Manual choices are locked.",
+      "Read saved workflow status for this or another thread. Null means automatic runtime display. Reassess hand-set choices when evidence changes.",
     parameters: Schema.Struct(sidebarTarget),
     success: Schema.Struct({ threadId: ThreadId, workflow: Schema.NullOr(ThreadWorkflow) }),
   })
@@ -270,7 +271,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_workflow_set", {
     ...shared,
     description:
-      "Set work status on this or another thread, separate from runtime and settling. Use pr-review only when peer approval is the sole remaining dependency on a linked PR. Use review for the user’s own review. Use send only for a prepared message the user must personally send. It grants no permission to send. Waiting and blocked require a short reason. For meeting use a short reason and set followUpAt to the specific meeting start. Waiting also accepts followUpAt (ISO timestamp with timezone). Returns the effective saved choice, preserving manual overrides.",
+      "Set work status on this or another thread, separate from runtime and settling. Use pr-review only when peer approval is the sole remaining dependency on a linked PR. Use review for the user’s own review. Use send only for a prepared message the user must personally send. It grants no permission to send. Waiting and blocked require a short reason. For meeting use a short reason and set followUpAt to the specific meeting start. Waiting also accepts followUpAt (ISO timestamp with timezone). Update even hand-set status when the work changes. Verify the saved choice and preserve explicit holds.",
     parameters: Schema.Struct({
       ...sidebarTarget,
       status: WorkflowStatus,
