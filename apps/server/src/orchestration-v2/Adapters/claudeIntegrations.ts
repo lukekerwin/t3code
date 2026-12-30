@@ -164,3 +164,32 @@ export function integrationOptions(
     },
   };
 }
+
+// Session-only limits keep the source files and skill bodies available on demand.
+export function leanClaudeOptions(options: Options): Pick<Options, "settings" | "systemPrompt"> {
+  const prompt = options.systemPrompt;
+  const settings = options.settings;
+  if (
+    !options.mcpServers?.["t3-code"] ||
+    typeof settings === "string" ||
+    !prompt ||
+    typeof prompt === "string" ||
+    Array.isArray(prompt) ||
+    prompt.type !== "preset"
+  )
+    return options;
+  const voice = NodeOS.homedir() + "/.claude/voice.md";
+  return {
+    settings: {
+      ...settings,
+      skillListingMaxDescChars: settings?.skillListingMaxDescChars ?? 120,
+      claudeMdExcludes: [...new Set([...(settings?.claudeMdExcludes ?? []), voice])],
+    },
+    systemPrompt: {
+      ...prompt,
+      append:
+        (prompt.append ?? "") +
+        "\nBefore drafting or revising anything under Luke’s name, read ~/.claude/voice.md once per context if available. Keep CLAUDE.md email rules. Skill descriptions are abbreviated. Load the relevant full skill before following it.",
+    },
+  };
+}

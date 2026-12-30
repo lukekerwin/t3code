@@ -1,5 +1,5 @@
 import { describe, it, expect } from "vite-plus/test";
-import { integrationLoader, integrationOptions } from "./claudeIntegrations.ts";
+import { integrationLoader, integrationOptions, leanClaudeOptions } from "./claudeIntegrations.ts";
 const server = { type: "http", url: "https://example.invalid" } as const;
 const base = { "t3-code": server, core: server };
 const deferred = { plain: server, langsmith: server };
@@ -69,5 +69,34 @@ describe("client integrations", () => {
     expect(opts.settings).toEqual({ disabledMcpjsonServers: ["off", "plain", "langsmith"] });
     expect(opts.allowedTools).toEqual(["Read", "mcp__integrations__t3_load_integration"]);
     expect(opts.systemPrompt).toMatchObject({ append: expect.stringContaining("Existing") });
+  });
+});
+
+describe("session context", () => {
+  const options = {
+    mcpServers: base,
+    systemPrompt: { type: "preset", preset: "claude_code", append: "Original" } as const,
+    settings: { autoCompactWindow: 800000, claudeMdExcludes: ["other"] },
+  };
+  it("keeps integrations and guidance, trimming only startup context", () => {
+    const value = leanClaudeOptions(options);
+    expect(value.settings).toMatchObject({
+      autoCompactWindow: 800000,
+      skillListingMaxDescChars: 120,
+      claudeMdExcludes: ["other", expect.stringMatching(/voice[.]md$/)],
+    });
+    expect(value.systemPrompt).toMatchObject({ append: expect.stringContaining("Original") });
+    expect(value.systemPrompt).toMatchObject({
+      append: expect.stringContaining("~/.claude/voice.md"),
+    });
+    expect({ ...options, ...value }.mcpServers).toBe(base);
+    expect(options.settings.claudeMdExcludes).toEqual(["other"]);
+  });
+  it("preserves explicit limits, file settings and non-T3 sessions", () => {
+    expect(
+      leanClaudeOptions({ ...options, settings: { skillListingMaxDescChars: 70 } }).settings,
+    ).toMatchObject({ skillListingMaxDescChars: 70 });
+    expect(leanClaudeOptions({ ...options, settings: "file" }).settings).toBe("file");
+    expect(leanClaudeOptions({ ...options, mcpServers: {} }).settings).toBe(options.settings);
   });
 });

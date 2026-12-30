@@ -1,4 +1,9 @@
-import { clientIntegrations, integrationLoader, integrationOptions } from "./claudeIntegrations.ts";
+import {
+  clientIntegrations,
+  integrationLoader,
+  integrationOptions,
+  leanClaudeOptions,
+} from "./claudeIntegrations.ts";
 import * as Layer from "effect/Layer";
 import * as DocumentText from "../../provider/DocumentText.ts";
 import {
@@ -1983,10 +1988,14 @@ export const makeClaudeQueryRunner = (
         Effect.provideService(Path.Path, path),
         Effect.catch(() => Effect.undefined),
       );
-      const { mcpServers: originalServers, ...sdkOptions } =
+      const configured =
         deferred && Object.keys(deferred).length > 0
           ? { ...input.options, ...integrationOptions(input.options, deferred) }
           : input.options;
+      const { mcpServers: originalServers, ...sdkOptions } = {
+        ...configured,
+        ...leanClaudeOptions(configured),
+      };
       // Jobs the agent starts inherit the thread, so port discovery can attribute their servers.
       let resumeSessionAt = sdkOptions.resumeSessionAt;
       let endsOnFailedRequest = false;
