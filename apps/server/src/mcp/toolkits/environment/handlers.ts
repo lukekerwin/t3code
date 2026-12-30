@@ -15,6 +15,10 @@ import * as Effect from "effect/Effect";
 import * as Option from "effect/Option";
 import * as Environment from "../../../environment/ServerEnvironment.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
+import {
+  ACTIVE_RUN_STATUSES,
+  isActiveRun,
+} from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as ThreadCommandExecutor from "../../../orchestration-v2/ThreadCommandExecutor.ts";
 import * as McpSignIn from "../../../mcpApps/McpSignIn.ts";
 import * as Project from "../../../project/ProjectService.ts";
@@ -308,6 +312,43 @@ const access = Effect.gen(function* () {
   return { ...context, descriptor, settings: yield* Settings.ServerSettingsService };
 });
 export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
+  t3_thread_snapshot: McpToolAccess.reads(({ threadId }) =>
+    Effect.gen(function* () {
+      const { settings } = yield* access;
+      const { projection, shell } = yield* readThread(threadId, ["runtimeRequests", "runs"], {
+        runtimeRequestStatuses: ["pending"],
+        runStatuses: [...ACTIVE_RUN_STATUSES, "queued"],
+      });
+      const current = yield* settings.getSettings.pipe(Effect.mapError(unavailable));
+      const id = projection.thread.id;
+      return {
+        threadId: id,
+        tabId: current.threadSidebarAssignments[id] ?? null,
+        priority: current.threadPriorities[id] ?? null,
+        workflow: current.threadWorkflows[id] ?? null,
+        action: current.threadNextActions[id] ?? null,
+        due: current.threadDueDates[id] ?? null,
+        target: current.threadTargets[id] ?? null,
+        pending: projection.runtimeRequests
+          .filter((r) => r.status === "pending")
+          .map(({ id, kind }) => ({ id, kind })),
+        activity: {
+          updatedAt: DateTime.formatIso(shell.updatedAt),
+          latestUserMessageAt: shell.latestUserMessageAt
+            ? DateTime.formatIso(shell.latestUserMessageAt)
+            : null,
+          activeRunId: shell.activeRunId ?? projection.runs.find(isActiveRun)?.id ?? null,
+          activeRuns: projection.runs.filter(isActiveRun).length,
+          blockedOnThreadWait: shell.blockedOnThreadWait === true,
+          queued: projection.runs.filter((r) => r.status === "queued").length,
+          background: shell.pendingBackgroundTasks?.length ?? 0,
+          archived: shell.archivedAt !== null,
+          settled: shell.settledOverride === "settled",
+          snoozedUntil: shell.snoozedUntil ? DateTime.formatIso(shell.snoozedUntil) : null,
+        },
+      };
+    }),
+  ),
   t3_dates_read: McpToolAccess.reads(({ threadId }) =>
     Effect.gen(function* () {
       const { settings } = yield* access;

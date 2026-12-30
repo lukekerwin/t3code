@@ -1,6 +1,10 @@
 import { McpServerName } from "@t3tools/contracts/agentTools";
 import {
   ThreadId,
+  RuntimeRequestId,
+  RunId,
+  IsoDateTime,
+  NonNegativeInt,
   ProjectId,
   SecretRef,
   TrimmedNonEmptyString,
@@ -200,6 +204,34 @@ const datesResult = Schema.Struct({
   target: Schema.NullOr(ThreadDate),
 });
 export const EnvironmentToolkit = Toolkit.make(
+  Tool.make("t3_thread_snapshot", {
+    ...shared,
+    description:
+      "Read this or another thread's sidebar fields, pending IDs and activity in one call. No messages. Use t3_thread_read for evidence and t3_pending_request read for user_input. Refresh before writes. Settings and activity may change independently.",
+    parameters: Schema.Struct(sidebarTarget),
+    success: Schema.Struct({
+      ...datesResult.fields,
+      tabId: Schema.NullOr(PersonalSidebarTabId),
+      priority: Schema.NullOr(ThreadPriority),
+      workflow: Schema.NullOr(ThreadWorkflow),
+      action: Schema.NullOr(ThreadNextAction),
+      pending: Schema.Array(Schema.Struct({ id: RuntimeRequestId, kind: Schema.String })),
+      activity: Schema.Struct({
+        updatedAt: IsoDateTime,
+        latestUserMessageAt: Schema.NullOr(IsoDateTime),
+        activeRunId: Schema.NullOr(RunId),
+        activeRuns: NonNegativeInt,
+        blockedOnThreadWait: Schema.Boolean,
+        queued: NonNegativeInt,
+        background: NonNegativeInt,
+        archived: Schema.Boolean,
+        settled: Schema.Boolean,
+        snoozedUntil: Schema.NullOr(IsoDateTime),
+      }),
+    }),
+  })
+    .annotate(Tool.Readonly, true)
+    .annotate(Tool.Destructive, false),
   Tool.make("t3_dates_read", {
     ...shared,
     description:

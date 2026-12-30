@@ -3,6 +3,8 @@ import {
   EnvironmentId,
   EventId,
   MessageId,
+  NodeId,
+  RuntimeRequestId,
   ProjectId,
   RunId,
   SecretRef,
@@ -24,6 +26,7 @@ import * as ProjectStore from "../../../orchestration-v2/ProjectStore.ts";
 import * as HostResources from "../../../resourceTelemetry/HostResources.ts";
 import * as NativeTelemetryClient from "../../../resourceTelemetry/NativeTelemetryClient.ts";
 import * as SecretRequests from "../../../secrets/SecretRequests.ts";
+import * as Threads from "../../../orchestration-v2/ThreadManagementService.ts";
 import * as Settings from "../../../serverSettings.ts";
 import * as McpInvocationContext from "../../McpInvocationContext.ts";
 import * as McpSignInNotices from "../../McpSignInNotices.ts";
@@ -104,6 +107,8 @@ const layerEnvironment = (
   overrides: {
     readonly consumeSecret?: SecretRequests.SecretRequests["Service"]["consume"];
     readonly settings?: Partial<ServerSettings>;
+    readonly denied?: boolean;
+    readonly background?: boolean;
   } = {},
 ) => {
   const layerBase = McpToolkitSupport.makeMcpTestBaseLayer({
@@ -118,7 +123,30 @@ const layerEnvironment = (
     },
     ...(overrides.settings === undefined ? {} : { settings: overrides.settings }),
   });
-  const layerSupport = seedState.pipe(Layer.provideMerge(layerBase));
+  const seeded = seedState.pipe(Layer.provideMerge(layerBase));
+  const layerSupport = overrides.background
+    ? Layer.effect(
+        Threads.ThreadManagementService,
+        Effect.map(Threads.ThreadManagementService, (real) =>
+          Threads.ThreadManagementService.of({
+            ...real,
+            getThreadShell: (id) =>
+              real.getThreadShell(id).pipe(
+                Effect.map(
+                  (shell) =>
+                    shell && {
+                      ...shell,
+                      blockedOnThreadWait: true,
+                      pendingBackgroundTasks: [
+                        { taskId: "task", kind: "command" as const, awaited: true },
+                      ],
+                    },
+                ),
+              ),
+          }),
+        ),
+      ).pipe(Layer.provideMerge(seeded))
+    : seeded;
   const layerSecrets =
     overrides.consumeSecret === undefined
       ? layerSupport
@@ -153,7 +181,7 @@ const layerEnvironment = (
             providerInstanceId: ProviderInstanceId.make("codex"),
           },
           client: undefined,
-          capabilities: new Set(["orchestration" as const]),
+          capabilities: new Set(overrides.denied ? [] : ["orchestration" as const]),
           issuedAt: 0,
         }),
         HostResources.layer.pipe(
@@ -592,4 +620,196 @@ it.effect(
       expect(last.action.facts).toEqual(facts);
       expect(yield* set(last.action.updatedAt, null)).toMatchObject({ action: null });
     }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect(
+  "snapshot reads live metadata for current and named threads without conversation content",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const settings = yield* Settings.ServerSettingsService;
+      const read = (args: { threadId?: ThreadId }) =>
+        toolkit.handle("t3_thread_snapshot", args).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((rows) => rows.at(-1)?.result),
+        );
+      const before = yield* read({});
+      expect(before).toMatchObject({
+        threadId,
+        priority: null,
+        workflow: null,
+        action: null,
+        target: null,
+        due: null,
+        tabId: null,
+        pending: [],
+        activity: {
+          activeRunId: runId,
+          activeRuns: 1,
+          blockedOnThreadWait: false,
+          queued: 0,
+          background: 0,
+          archived: false,
+          settled: false,
+        },
+      });
+      const priority = { level: "P1", manual: true } as const;
+      const workflow = { status: "waiting", reason: "Reply", manual: false } as const;
+      const due = { date: "2026-12-30", manual: false };
+      const action = {
+        text: "Check reply",
+        effort: "under-2",
+        updatedAt: "2026-12-29T12:00:00.000Z",
+      } as const;
+      yield* settings.updateSettings({
+        threadPriorities: { [threadId]: priority },
+        threadWorkflows: { [threadId]: workflow },
+        threadDueDates: { [threadId]: due },
+        threadTargets: { [threadId]: due },
+        threadSidebarAssignments: { [threadId]: "issues" },
+        threadNextActions: { [threadId]: action },
+      });
+      expect(yield* read({ threadId })).toEqual({
+        threadId,
+        priority,
+        workflow,
+        due,
+        target: due,
+        action,
+        tabId: "issues",
+        pending: [],
+        activity: expect.any(Object),
+      });
+    }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect(
+  "snapshot includes both pending approvals and questions and omits resolved requests",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = DateTime.makeUnsafe(0);
+      for (const name of ["user_input", "command", "old"] as const) {
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("event:" + name),
+              type: "runtime-request.updated",
+              threadId,
+              occurredAt: now,
+              payload: {
+                id: RuntimeRequestId.make(name),
+                nodeId: NodeId.make("node:" + name),
+                providerTurnId: null,
+                nativeRequestRef: null,
+                kind: name === "old" ? "command" : name,
+                status: name === "old" ? "resolved" : "pending",
+                responseCapability: { type: "message" },
+                createdAt: now,
+                resolvedAt: name === "old" ? now : null,
+              },
+            },
+          ],
+        });
+      }
+      const result = (yield* toolkit
+        .handle("t3_thread_snapshot", {})
+        .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result;
+      expect(result).toMatchObject({
+        pending: expect.arrayContaining([
+          { id: "user_input", kind: "user_input" },
+          { id: "command", kind: "command" },
+        ]),
+      });
+      expect(result && "pending" in result && result.pending).toHaveLength(2);
+    }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect(
+  "snapshot scopes a waiting and queued owner separately from caller and rejects missing targets",
+  () =>
+    Effect.gen(function* () {
+      const toolkit = yield* EnvironmentToolkit;
+      const sink = yield* EventSink.EventSinkV2;
+      const now = DateTime.makeUnsafe(0);
+      const other = ThreadId.make("thread:other");
+      const shell = { ...liveThreadShell(other), projectId };
+      yield* sink.write({
+        events: [
+          {
+            id: EventId.make("other:create"),
+            type: "thread.created",
+            threadId: other,
+            occurredAt: now,
+            payload: idleThreadProjection(shell).thread,
+          },
+        ],
+      });
+      for (const status of ["waiting", "queued"] as const) {
+        const id = RunId.make("other:" + status);
+        yield* sink.write({
+          events: [
+            {
+              id: EventId.make("event:" + status),
+              type: "run.created",
+              threadId: other,
+              runId: id,
+              occurredAt: now,
+              payload: {
+                id,
+                threadId: other,
+                ordinal: status === "waiting" ? 1 : 2,
+                providerInstanceId: ProviderInstanceId.make("codex"),
+                modelSelection: { instanceId: ProviderInstanceId.make("codex"), model: "gpt-5" },
+                providerThreadId: null,
+                userMessageId: MessageId.make("msg:" + status),
+                rootNodeId: null,
+                activeAttemptId: null,
+                status,
+                requestedAt: now,
+                startedAt: null,
+                completedAt: null,
+                checkpointId: null,
+                contextHandoffId: null,
+              },
+            },
+          ],
+        });
+      }
+      const read = (id: ThreadId) =>
+        toolkit.handle("t3_thread_snapshot", { threadId: id }).pipe(
+          Stream.unwrap,
+          Stream.runCollect,
+          Effect.map((rows) => rows.at(-1)?.result),
+        );
+      expect(yield* read(other)).toMatchObject({
+        threadId: other,
+        activity: { activeRunId: "other:waiting", activeRuns: 1, queued: 1 },
+      });
+      expect(yield* read(ThreadId.make("thread:unknown"))).toMatchObject({
+        code: "thread_not_found",
+      });
+    }).pipe(Effect.provide(layerEnvironment({}))),
+);
+
+it.effect("snapshot shows background tasks and blocked waits", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = (yield* toolkit
+      .handle("t3_thread_snapshot", {})
+      .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result;
+    expect(result).toMatchObject({ activity: { background: 1, blockedOnThreadWait: true } });
+  }).pipe(Effect.provide(layerEnvironment({ background: true }))),
+);
+
+it.effect("snapshot requires orchestration access", () =>
+  Effect.gen(function* () {
+    const toolkit = yield* EnvironmentToolkit;
+    const result = (yield* toolkit
+      .handle("t3_thread_snapshot", {})
+      .pipe(Stream.unwrap, Stream.runCollect)).at(-1)?.result;
+    expect(result).toMatchObject({ code: "capability_denied" });
+  }).pipe(Effect.provide(layerEnvironment({ denied: true }))),
 );

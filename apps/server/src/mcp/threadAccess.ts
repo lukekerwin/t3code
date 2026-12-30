@@ -387,7 +387,7 @@ export const readThread = Effect.fn("mcp.readThread")(function* <
           : unavailable(),
       ),
     );
-  return { ...context, projection };
+  return { ...context, projection, shell };
 });
 
 // Return recoverable handles before common MCP client timeouts and T3 Connect's ~100 s idle drop.
