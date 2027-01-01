@@ -1,3 +1,4 @@
+import { expandDetails } from "../../../test/expandDetails";
 import { EnvironmentId, ThreadId, ScheduledTaskId } from "@t3tools/contracts/baseSchemas";
 import type { ScheduledTask } from "@t3tools/contracts/scheduledTask";
 import { expect, it, vi } from "vite-plus/test";
@@ -66,6 +67,7 @@ async function setup() {
   return { renderPanel, byLabel, [Symbol.asyncDispose]: () => environment.disposeAsync() };
 }
 it.each([true, false])("runs scheduled work only with task permission (%s)", async (allowed) => {
+  using _expanded = expandDetails(["automations"]);
   await using fixture = await setup();
   const { renderPanel, byLabel } = fixture;
   state.allowed = allowed;

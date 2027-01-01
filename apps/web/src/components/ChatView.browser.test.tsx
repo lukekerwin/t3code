@@ -1779,6 +1779,9 @@ it("the context meter drops Claude's limit when Codex is picked, before any mess
   await userEvent.keyboard("{Escape}");
   await expect.element(toggleDetails).toHaveAttribute("aria-pressed", "false");
   await toggleDetails.click();
+  const workspaceToggle = page.getByRole("button", { name: /^Workspace/ }).first();
+  if (workspaceToggle.element().getAttribute("aria-expanded") === "false")
+    await workspaceToggle.click();
   await expect.element(page.getByText("Local checkout", { exact: true })).toBeVisible();
   await expect.element(claudeContext).not.toBeInTheDocument();
 });
@@ -2263,16 +2266,15 @@ it("moves priority and due date to the header when thread details collapse", asy
   );
   await expect.element(page.getByTestId("composer-editor")).toBeVisible();
 
-  const work = page.getByText("Progress target", { exact: true }).first();
+  const work = page.getByText("Due date", { exact: true }).first();
   await expect.element(work).toBeVisible();
   expect(document.querySelector("[data-prompt-project]")).toBeNull();
   const panel = work.element().closest('[data-thread-details-block="work"]')!;
   expect(panel.textContent).toContain("P1");
-  expect(panel.textContent).toContain("01/04");
+  expect(panel.textContent).not.toContain("01/04");
+  expect(panel.textContent).not.toContain("Progress target");
   expect(panel.textContent).toContain("01/05");
-  await userEvent.click(page.getByRole("button", { name: /^Progress target/ }).first());
-  await expect.element(page.getByLabelText("Progress target").first()).toHaveValue("2027-01-04");
-  await userEvent.keyboard("{Escape}");
+
   await userEvent.click(page.getByRole("button", { name: /^Status.*Review/ }).first());
   await userEvent.click(page.getByRole("button", { name: "Waiting", exact: true }).first());
   await expect.element(page.getByRole("dialog").getByLabelText("Reason")).toBeVisible();

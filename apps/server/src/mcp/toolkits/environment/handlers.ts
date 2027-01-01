@@ -328,7 +328,6 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
         workflow: current.threadWorkflows[id] ?? null,
         action: current.threadNextActions[id] ?? null,
         due: current.threadDueDates[id] ?? null,
-        target: current.threadTargets[id] ?? null,
         pending: projection.runtimeRequests
           .filter((r) => r.status === "pending")
           .map(({ id, kind }) => ({ id, kind })),
@@ -357,12 +356,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
       return {
         threadId: id,
         due: current.threadDueDates[id] ?? null,
-        target: current.threadTargets[id] ?? null,
       };
     }),
   ),
   t3_dates_set: McpToolAccess.writesEnvironment(
-    ({ threadId, kind, date, reason, expectedTargetDate, expectedDueDate }, check) =>
+    ({ threadId, date, reason, expectedDueDate }, check) =>
       Effect.gen(function* () {
         const { settings, scope } = yield* access;
         const executor = yield* ThreadCommandExecutor.ThreadCommandExecutor;
@@ -372,31 +370,11 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           let conflict = "";
           const saved = yield* settings
             .updateSettings(
-              kind === "due"
-                ? {
-                    threadDueDates: {
-                      [id]: date === null ? null : { date, manual: false, reason },
-                    },
-                  }
-                : {
-                    threadTargets: { [id]: date === null ? null : { date, manual: false, reason } },
-                  },
+              { threadDueDates: { [id]: date === null ? null : { date, manual: false, reason } } },
               (snapshot) => {
-                const due = snapshot.threadDueDates[id];
-                if (kind === "due") {
-                  if (expectedDueDate !== due?.date)
-                    conflict =
-                      "Read delivery first and supply its current expectedDueDate before replacing or clearing it.";
-                  return !conflict;
-                }
-                const old = snapshot.threadTargets[id];
-                if (expectedTargetDate !== undefined && expectedTargetDate !== old?.date)
-                  conflict = "Target changed. Read dates and reassess.";
-                else if (date && due && date > due.date)
-                  conflict = "Progress cannot be scheduled after delivery.";
-                else if (old && !expectedTargetDate)
+                if (expectedDueDate !== snapshot.threadDueDates[id]?.date)
                   conflict =
-                    "Read dates first and supply expectedTargetDate to replace a target or clear it.";
+                    "Read delivery first and supply its current expectedDueDate before replacing or clearing it.";
                 return !conflict;
               },
             )
@@ -405,7 +383,6 @@ export const layer = McpToolAccess.toLayer(EnvironmentToolkit, {
           return {
             threadId: id,
             due: saved.threadDueDates[id] ?? null,
-            target: saved.threadTargets[id] ?? null,
           };
         });
         return yield* scope.thread === undefined

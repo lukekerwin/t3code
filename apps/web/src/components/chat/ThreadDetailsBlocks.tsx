@@ -11,7 +11,7 @@ import {
 import { restrictToFirstScrollableAncestor, restrictToVerticalAxis } from "@dnd-kit/modifiers";
 import { SortableContext, sortableKeyboardCoordinates, useSortable } from "@dnd-kit/sortable";
 import { useGT, useMessages } from "gt-react";
-import { GripVerticalIcon } from "lucide-react";
+import { FolderIcon, GitBranchIcon, GripVerticalIcon } from "lucide-react";
 import { memo, useRef, useState, type ReactNode } from "react";
 import { createPortal } from "react-dom";
 import { usePortalContainer } from "../ui/portal-container";
@@ -42,6 +42,8 @@ function sameIdsAsBefore(ids: string[]) {
 
 /** Renders the card's blocks in the saved order; each one drags by the grip in its left gutter. */
 export function ThreadDetailsBlocks(props: {
+  readonly workspaceName?: string | undefined;
+  readonly collapsible?: boolean;
   readonly order: ReadonlyArray<ThreadDetailsBlockId>;
   readonly blocks: Readonly<Record<ThreadDetailsBlockId, ReactNode>>;
 }) {
@@ -90,7 +92,7 @@ export function ThreadDetailsBlocks(props: {
       ),
     });
   };
-  const groupTitles = { workspace: gt`Workspace`, versionControl: gt`Version Control` };
+  const groupTitles = { workspace: gt`Workspace`, versionControl: gt`Changes` };
   const sortableIds = sameIdsAsBefore(
     shown.map((block) => block.id).filter((id) => !hiddenWhileDragging.has(id)),
   );
@@ -173,6 +175,10 @@ export function ThreadDetailsBlocks(props: {
                 // A unit hides when its blocks render nothing; a divider follows only a unit that shows.
                 // `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon.
                 className={cn(
+                  run[0]?.id === "usage" &&
+                    index === runs.length - 1 &&
+                    !dragged &&
+                    "sticky bottom-0 z-10 mt-auto max-h-[min(40dvh,18rem)] overflow-y-auto bg-card",
                   "not-has-[[data-thread-details-block]>*]:hidden",
                   "border-border/65 [[data-thread-details-unit]:has([data-thread-details-block]>*)~&]:border-t",
                 )}
@@ -183,6 +189,13 @@ export function ThreadDetailsBlocks(props: {
                   <ThreadDetailsSection
                     headingId={`thread-details-${run[0]!.id}-group-heading`}
                     title={groupTitles[group]}
+                    disclosure={
+                      props.collapsible
+                        ? group === "workspace"
+                          ? { icon: FolderIcon, summary: props.workspaceName }
+                          : { icon: GitBranchIcon }
+                        : undefined
+                    }
                     showHeading={false}
                     separated={false}
                   >

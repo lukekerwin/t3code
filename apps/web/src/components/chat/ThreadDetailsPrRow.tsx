@@ -1,3 +1,4 @@
+import type { ThreadPullRequestLink } from "@t3tools/contracts/threadPullRequest";
 import { resolvePullRequestDetailChecks } from "@t3tools/client-runtime/pull-request-checks";
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
 import { changeRequestTermKind } from "../pullRequest/changeRequestTerm";
@@ -94,6 +95,7 @@ export function ThreadDetailsPrRow({
   pr,
   number,
   reference: linkedReference,
+  linkedState,
   status,
   project,
   label,
@@ -105,6 +107,7 @@ export function ThreadDetailsPrRow({
   environmentId: EnvironmentId;
   pr: ThreadPr;
   number: number;
+  linkedState?: ThreadPullRequestLink | null;
   reference?: Pick<PullRequestRef, "host" | "repository" | "number"> | null;
   status: PrStatusIndicator | null;
   project: EnvironmentProject | null;
@@ -296,7 +299,16 @@ export function ThreadDetailsPrRow({
     statePresentation ??
     (pr ? resolvePullRequestState({ state: pr.state, isDraft: pr.isDraft === true }, m) : null)
   )?.label.toLowerCase();
-  const title = (detail?.title ?? pr?.title)?.trim();
+  const title = (detail?.title ?? pr?.title ?? linkedState?.snapshot?.title)?.trim();
+  const snapshot = linkedState?.snapshot;
+  const fallbackOpen = detail === null && (pr?.state ?? snapshot?.state ?? "open") === "open";
+  const failure =
+    fallbackOpen &&
+    (snapshot?.checksState === "failing" || linkedState?.watch?.failedChecks.length);
+  const conflict =
+    conflicting ||
+    (fallbackOpen && (snapshot?.mergeability === "conflicting" || linkedState?.watch?.conflicting));
+
   const openAriaLabel =
     stateLabel && title
       ? gt`${select(
@@ -596,14 +608,21 @@ export function ThreadDetailsPrRow({
 
   return (
     <>
-      {detail !== null && (showChecks || trailingAction !== null || watching) ? (
+      {title ? (
         <div className="pb-1.5">
-          {openRow(detail.title, "row", true)}
+          {openRow(title, "row", true)}
           <div className="flex h-5 min-w-0 items-center gap-0.5 ps-9 pe-2.5 text-xs text-muted-foreground pointer-coarse:h-8">
             <span aria-hidden className="me-1 shrink-0 tabular-nums">
               #{number}
             </span>
-            {showChecks && checksRollup !== null ? (
+            {failure || conflict ? (
+              <span className="truncate text-destructive">
+                {failure ? <T>Checks failing</T> : <T>Has conflicts</T>}
+              </span>
+            ) : (
+              stateLabel && !showChecks && <span className="truncate">· {stateLabel}</span>
+            )}
+            {showChecks && checksRollup !== null && detail !== null ? (
               <PullRequestChecksPopover
                 checksState={checksRollup}
                 checks={detail.checks}

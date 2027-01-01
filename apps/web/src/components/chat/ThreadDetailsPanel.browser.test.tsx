@@ -25,6 +25,7 @@ const state = vi.hoisted(() => ({
   issues: [] as unknown[],
   configLoaded: true,
   configAtom: null as unknown,
+  usageAtom: null as unknown,
   hasServerThread: true,
   trackedFolders: [] as string[],
   statusAtom: null as unknown,
@@ -128,6 +129,11 @@ vi.mock(import("~/state/server"), async (importOriginal) => {
     ...actual,
     serverEnvironment: {
       ...actual.serverEnvironment,
+      providersValueAtom: ((id: EnvironmentId) =>
+        state.usageAtom ??
+        actual.serverEnvironment.providersValueAtom(
+          id,
+        )) as typeof actual.serverEnvironment.providersValueAtom,
       configValueAtom: (() => state.configAtom) as never,
     },
   };
@@ -408,7 +414,7 @@ function Panel({
           onAddProjectScript={scriptResult}
           onUpdateProjectScript={scriptResult}
           onDeleteProjectScript={scriptResult}
-          usage={{} as never}
+          usage={{ providerInstanceId: null, model: null, sources: [], contextWindow: null }}
           taskList={null}
         />
       </ChatCanvasContext>
@@ -483,6 +489,7 @@ it("opens uncommitted changes from a pinned checkout under a plain folder", asyn
   pins.pin(threadRef, { repositoryPath, name: "tracks" });
   try {
     await using _screen = await render(<Panel fixture={fixture} worktreePath={null} />);
+    await page.getByRole("button", { name: "Changes", exact: true }).click();
     const row = page.getByRole("group", { name: "Repository tracks" });
     await row.getByRole("button", { name: "tracks five-circuits", exact: true }).click();
     const changes = row.getByRole("button", { name: /^Changes/ });
@@ -511,8 +518,10 @@ it("names the Changes row's line counts in words for screen readers", async () =
   });
 
   await using _screen = await render(<Panel fixture={fixture} isGitRepo />);
+  const toggle = page.getByRole("button", { name: "Changes", exact: true });
+  if (toggle.element().getAttribute("aria-expanded") === "false") await toggle.click();
 
-  const changes = page.getByRole("button", { name: /^Changes/ });
+  const changes = page.getByRole("button", { name: /^Changes.*additions/ });
   await expect.element(changes.getByText("+9,999")).toBeVisible();
   await expect.element(changes.getByText("-10k")).toBeVisible();
   await expect.element(changes).toHaveAccessibleName(/9,?999 additions, 10,?000 deletions/);
@@ -617,4 +626,86 @@ it("gives screen readers the context row's details in its name, on an element wi
   // NVDA browse mode ignores the name of an element without a role.
   await expect.element(row).toHaveAttribute("role");
   await expect.element(row).toHaveAccessibleName(/cached.*output.*compact/i);
+});
+
+it("keeps weekly usage visible when secondary limits are collapsed", async () => {
+  const checkedAt = "2027-01-01T12:00:00.000Z";
+  state.usageAtom = Atom.make(
+    ["codex", "claudeAgent"].map((driver) => ({
+      instanceId: driver,
+      driver,
+      enabled: true,
+      installed: true,
+      status: "ready",
+      auth: { status: "authenticated" },
+      models: [],
+      skills: [],
+      checkedAt,
+      displayName: driver === "codex" ? "Codex" : "Claude",
+      usageLimits: {
+        checkedAt,
+        windows: [
+          {
+            kind: "weekly",
+            id: "seven_day",
+            label: "Weekly",
+            resetsAt: "2030-01-06T12:00:00.000Z",
+            usedPercent: driver === "codex" ? 5 : 100,
+          },
+          { kind: "session", id: "session", label: "Session", usedPercent: 20 },
+        ],
+      },
+    })),
+  );
+  try {
+    using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain" });
+    await using _screen = await render(<Panel fixture={fixture} />);
+    const codex = page.getByRole("button", { name: /Codex.*95%/ });
+    await expect.element(page.getByText("Weekly remaining")).toBeVisible();
+    const card = codex.element().closest("[data-thread-details-card]")!;
+    expect(card.getBoundingClientRect().height).toBeLessThan(placement.height);
+    await expect.element(codex).toHaveAttribute("aria-expanded", "false");
+    await codex.click();
+    await expect.element(codex).toHaveAttribute("aria-expanded", "true");
+    await expect.element(page.getByRole("button", { name: /Claude.*0%/ })).toBeVisible();
+    const weekly = page.getByRole("link", { name: /Weekly: 95% left/ });
+    await expect.element(weekly).toHaveAttribute("href", "/usage");
+    await weekly.hover();
+    await expect.element(page.getByText(/Resets in/)).toBeVisible();
+    await codex.click();
+    await expect.element(codex).toHaveAttribute("aria-expanded", "false");
+    await expect
+      .element(page.getByRole("link", { name: /Weekly: 95% left/ }))
+      .not.toBeInTheDocument();
+    await page.getByRole("button", { name: /Claude.*0%/ }).click();
+    await expect.element(page.getByRole("link", { name: /Session: 80% left/ })).toBeVisible();
+  } finally {
+    state.usageAtom = null;
+  }
+});
+
+it("shows three linked issues above the collapsed workspace and reveals the remaining issue", async () => {
+  const issues = [1, 2, 3, 4].map((n) =>
+    decodeIssueLink({
+      tracker: "linear",
+      host: "linear.app",
+      scope: "OPS",
+      key: "OPS-" + n,
+      displayKey: "OPS-" + n,
+      title: "Launch task " + n,
+      projectId: "project",
+      source: "agent",
+      url: "https://linear.app/example/issue/OPS-" + n,
+      linkedAt: "2027-01-01T12:00:00.000Z",
+    }),
+  );
+  using fixture = setup({ workspaceRoot: "/work/plain", folder: "/work/plain", issues });
+  await using _screen = await render(<Panel fixture={fixture} />);
+  const group = page.getByRole("region", { name: "Linked work" });
+  await expect.element(group.getByRole("link", { name: /OPS-3/ })).toBeVisible();
+  await expect.element(group.getByRole("link", { name: /OPS-4/ })).not.toBeInTheDocument();
+  await group.getByRole("button", { name: /show.*more/i }).click();
+  await expect
+    .element(group.getByRole("link", { name: /OPS-4/ }))
+    .toHaveAttribute("href", issues[3]!.url);
 });

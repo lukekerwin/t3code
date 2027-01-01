@@ -7,7 +7,11 @@ import type { ServerProvider } from "@t3tools/contracts/server";
 import { UsageLimitSourceId } from "@t3tools/contracts/usageLimitSourceId";
 import { describe, expect, it } from "vite-plus/test";
 
-import { poolSources, resolveThreadDetailsLimits } from "./ThreadDetailsUsage.logic";
+import {
+  poolSources,
+  resolveThreadDetailsLimits,
+  threadUsageInstances,
+} from "./ThreadDetailsUsage.logic";
 
 const now = Date.parse("2026-10-30T12:00:00.000Z");
 const checkedAt = "2026-10-30T11:59:00.000Z";
@@ -123,4 +127,13 @@ describe("resolveThreadDetailsLimits", () => {
       rows: [{ label: "Session", left: 70, accounts: 1, from: { hubs: ["Hub"], signedIn: false } }],
     });
   });
+});
+
+it("shows Codex and Claude together, keeping the selected provider first", () => {
+  const a = claudeInstance(limitsAt(40));
+  const b = { ...a, driver: codex, instanceId: ProviderInstanceId.make("codex") };
+  expect(threadUsageInstances(a.instanceId, [a, b])).toEqual([a.instanceId, b.instanceId]);
+  expect(threadUsageInstances(b.instanceId, [a, b])).toEqual([b.instanceId, a.instanceId]);
+  expect(threadUsageInstances(null, [a, b])).toEqual([a.instanceId, b.instanceId]);
+  expect(threadUsageInstances(a.instanceId, [a, { ...b, enabled: false }])).toEqual([a.instanceId]);
 });

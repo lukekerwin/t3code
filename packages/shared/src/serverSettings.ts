@@ -466,7 +466,6 @@ export function applyServerSettingsPatch(
     projectAutoPullOverrides: _legacyAutoPull,
     projectScriptOverrides: _legacyScripts,
     threadDueDates,
-    threadTargets,
     threadNextActions,
     threadPriorities,
     threadWorkflows,
@@ -475,11 +474,8 @@ export function applyServerSettingsPatch(
     ...patchForMerge
   } = patch;
   // Date preconditions are checked by the tool inside the settings update.
-  function mergeDates(
-    key: "threadDueDates" | "threadTargets",
-    changes: NonNullable<ServerSettingsPatch["threadTargets"]>,
-  ) {
-    const dates = { ...current[key] };
+  function mergeDates(changes: NonNullable<ServerSettingsPatch["threadDueDates"]>) {
+    const dates = { ...current.threadDueDates };
     for (const [id, next] of Object.entries(changes)) {
       if (next === null) delete dates[id];
       else dates[id] = next;
@@ -654,8 +650,7 @@ export function applyServerSettingsPatch(
     ...(patch.providerInstances !== undefined
       ? { providerInstances: patch.providerInstances }
       : {}),
-    ...(threadDueDates ? { threadDueDates: mergeDates("threadDueDates", threadDueDates) } : {}),
-    ...(threadTargets ? { threadTargets: mergeDates("threadTargets", threadTargets) } : {}),
+    ...(threadDueDates ? { threadDueDates: mergeDates(threadDueDates) } : {}),
     ...(threadNextActions ? { threadNextActions: actions } : {}),
     ...(threadPriorities ? { threadPriorities: priorities } : {}),
     ...(threadWorkflows ? { threadWorkflows: workflows } : {}),

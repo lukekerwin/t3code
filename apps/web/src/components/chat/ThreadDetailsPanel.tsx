@@ -44,7 +44,7 @@ import { useProject } from "../../state/entities";
 import { serverEnvironment } from "../../state/server";
 import { filesystemEnvironment } from "../../state/filesystem";
 import { useEnvironmentQuery } from "../../state/query";
-import { ThreadDetailsThreadIssueRows } from "./ThreadDetailsIssueRows";
+import { useThreadIssueLinks } from "../../state/entities";
 import { ThreadDetailsThreadPrRows } from "./ThreadDetailsPrRows";
 import { shortcutLabelForCommand } from "../../keybindings";
 import { cn } from "../../lib/utils";
@@ -119,6 +119,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
     props.activeProjectScripts && visible.scripts ? props.gitCwd : null,
   );
   const activeThreadRef = { environmentId: props.environmentId, threadId: props.threadId };
+  const issues = useThreadIssueLinks(activeThreadRef);
   const project = useProject(scopeProjectRef(props.environmentId, props.projectId));
   const scratchWorkspaceRoot = useAtomValue(scratchWorkspaceRootAtomFamily(props.environmentId));
   const tracksFolders = (project?.trackedFolders?.length ?? 0) > 0;
@@ -210,8 +211,6 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
           openIn: visible.openIn && props.showOpenInPicker,
           scripts: visible.scripts && props.activeProjectScripts !== undefined,
           branch: offersGit && folderIsRepo && visible.branch,
-          // Without a branch selector, linked pull requests and issues still need somewhere to show.
-          pullRequests: !(offersGit && folderIsRepo) && visible.branch,
           // A plain folder that tracks repositories is not asked to become one itself.
           git:
             offersGit &&
@@ -219,7 +218,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             (folderIsRepo || (!tracksFolders && taskFolder === null)) &&
             (visible.gitActions || (showChanges && folderIsRepo)),
           // Also for a project that tracks nothing: a thread can change a submodule.
-          repositories: offersGit && density !== "essential" && visible.repositories,
+          repositories: offersGit && visible.repositories,
         };
         const runContextProps = {
           layout: "panel",
@@ -274,24 +273,9 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                 onDeleteScript={props.onDeleteProjectScript}
               />
             ) : null,
-          branch:
-            show.branch || show.pullRequests ? (
-              <>
-                {show.branch ? (
-                  <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
-                ) : null}
-                {show.pullRequests ? (
-                  <>
-                    <ThreadDetailsThreadPrRows
-                      threadRef={activeThreadRef}
-                      project={project}
-                      composerTarget={props.composerDraftTarget}
-                    />
-                    <ThreadDetailsThreadIssueRows threadRef={activeThreadRef} />
-                  </>
-                ) : null}
-              </>
-            ) : null,
+          branch: show.branch ? (
+            <BranchToolbar layout="panel" panelSection="branch" {...branchToolbarProps} />
+          ) : null,
           git:
             show.git && props.gitCwd ? (
               <GitActionsControl
@@ -323,18 +307,18 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
             />
           ) : null,
           servers:
-            density === "full" && !props.draftId && visible.servers ? (
+            !props.draftId && visible.servers ? (
               <ThreadServersPanel environmentId={props.environmentId} threadId={props.threadId} />
             ) : null,
           automations:
-            density === "full" && !props.draftId && visible.automations ? (
+            !props.draftId && visible.automations ? (
               <ThreadAutomationsPanel
                 environmentId={props.environmentId}
                 threadId={props.threadId}
               />
             ) : null,
           relationships:
-            density === "full" && !props.draftId && (visible.lineage || visible.sideChats) ? (
+            !props.draftId && (visible.lineage || visible.sideChats) ? (
               <ThreadRelationshipsPanel
                 environmentId={props.environmentId}
                 threadId={props.threadId}
@@ -363,7 +347,7 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         };
         return (
           <>
-            <div className="group/details-items">
+            <div className="group/details-items flex min-w-0 flex-col">
               {props.isServerThread && (
                 <ThreadWorkControls
                   key={props.threadId}
@@ -371,7 +355,20 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
                   threadId={props.threadId}
                 />
               )}
-              <ThreadDetailsBlocks order={order} blocks={blocks} />
+              {visible.linkedWork && props.isServerThread && (
+                <ThreadDetailsThreadPrRows
+                  threadRef={activeThreadRef}
+                  issues={issues}
+                  project={project}
+                  composerTarget={props.composerDraftTarget}
+                />
+              )}
+              <ThreadDetailsBlocks
+                collapsible={props.isServerThread && !props.draftId}
+                workspaceName={props.activeProjectName}
+                order={order}
+                blocks={blocks}
+              />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.
                   `:not(:empty)` instead of `>*` makes WebKit restyle the page for each added icon. */}

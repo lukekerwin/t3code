@@ -1,3 +1,4 @@
+import { expandDetails } from "../../../test/expandDetails";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadShell } from "@t3tools/contracts/orchestrationV2";
 import * as Cause from "effect/Cause";
@@ -86,6 +87,7 @@ function renderChild(...replies: ReadonlyArray<unknown>) {
 const parentRow = (screen: Screen) => screen.getByRole("button", { name: /Parent/ });
 
 it("opens a remote parent this client has not loaded", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   await using screen = await renderChild(live);
   await parentRow(screen).click();
   await vi.waitFor(() => expect(screen.router?.state.location.pathname).toBe(parentPath));

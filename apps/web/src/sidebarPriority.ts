@@ -27,10 +27,6 @@ export function countTabAttention(
   counts[level]++;
 }
 
-export function nextAccountDate(due?: string, target?: string) {
-  return !due || (target && target < due) ? target : due;
-}
-
 // Only imminent dates break a priority tie. Future work competes equally with undated work.
 export function dateRank(date: string | undefined, now: string) {
   if (!date) return 0.75;
@@ -92,7 +88,7 @@ export function rankFolders<T, G extends { pinned: boolean; archived: boolean }>
 export function executionBreakdown(
   reason: string | undefined,
   due: string | undefined,
-  target: string | undefined,
+
   now: string,
   quick: boolean,
   send: boolean,
@@ -101,15 +97,14 @@ export function executionBreakdown(
   const commitment = !!due || !!reason?.startsWith("Commitment:");
   const waiting = send || !!reason?.startsWith("Waiting on us:");
   const delivery = dateRank(due, now);
-  const progress = dateRank(target, now);
+
   const score =
     (impact ? 0 : 0.5) +
     (commitment ? 0 : 0.25) +
     delivery / 8 +
     (waiting ? 0 : 0.025) +
-    (quick ? 0 : 0.01) +
-    progress / 256;
-  return { score, impact, commitment, delivery, waiting, quick, send, progress };
+    (quick ? 0 : 0.01);
+  return { score, impact, commitment, delivery, waiting, quick, send };
 }
 
 export function executionRank(...args: Parameters<typeof executionBreakdown>) {

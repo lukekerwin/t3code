@@ -481,33 +481,15 @@ it.effect("agents can replace manual dates with fresh reads and stale changes fa
   Effect.gen(function* () {
     const toolkit = yield* EnvironmentToolkit;
     const settings = yield* Settings.ServerSettingsService;
-    const set = (date: string, kind: "due" | "target") =>
+    const set = (date: string, kind: "due") =>
       toolkit
         .handle("t3_dates_set", { date, kind, reason: "Client commitment" })
         .pipe(Stream.unwrap, Stream.runCollect);
     yield* set("2026-12-22", "due");
     yield* set("2026-12-23", "due").pipe(Effect.exit);
-    yield* set("2026-12-20", "target");
     expect((yield* settings.getSettings).threadDueDates[threadId]?.date).toBe("2026-12-22");
-    const revise = (date: string | null, expectedTargetDate: string) =>
-      toolkit
-        .handle("t3_dates_set", {
-          date,
-          expectedTargetDate,
-          kind: "target",
-          reason: "New milestone",
-        })
-        .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
-    yield* revise("2026-12-22", "2026-12-20");
-    expect((yield* settings.getSettings).threadTargets[threadId]?.date).toBe("2026-12-22");
-    yield* revise(null, "2026-12-20");
-    yield* revise("2026-12-23", "2026-12-22");
-    expect((yield* settings.getSettings).threadTargets[threadId]?.date).toBe("2026-12-22");
-    yield* revise(null, "2026-12-22");
-    expect((yield* settings.getSettings).threadTargets[threadId]).toBeUndefined();
     const manual = { manual: true, date: "2026-12-19" };
     yield* settings.updateSettings({
-      threadTargets: { [threadId]: manual },
       threadDueDates: { [threadId]: manual },
     });
     const due = (date: string | null, expectedDueDate: string) =>
@@ -516,7 +498,6 @@ it.effect("agents can replace manual dates with fresh reads and stale changes fa
         .pipe(Stream.unwrap, Stream.runCollect, Effect.exit);
     yield* due("2026-12-21", "2026-12-19");
     yield* due(null, "2026-12-19");
-    yield* revise("2026-12-20", "2026-12-19");
     expect(
       (yield* toolkit
         .handle("t3_dates_read", { threadId })
@@ -524,7 +505,6 @@ it.effect("agents can replace manual dates with fresh reads and stale changes fa
     ).toEqual({
       threadId,
       due: { date: "2026-12-21", manual: false, reason: "Client commitment" },
-      target: { date: "2026-12-20", manual: false, reason: "New milestone" },
     });
     yield* due(null, "2026-12-21");
     expect((yield* settings.getSettings).threadDueDates[threadId]).toBeUndefined();
@@ -640,7 +620,6 @@ it.effect(
         priority: null,
         workflow: null,
         action: null,
-        target: null,
         due: null,
         tabId: null,
         pending: [],
@@ -666,7 +645,6 @@ it.effect(
         threadPriorities: { [threadId]: priority },
         threadWorkflows: { [threadId]: workflow },
         threadDueDates: { [threadId]: due },
-        threadTargets: { [threadId]: due },
         threadSidebarAssignments: { [threadId]: "issues" },
         threadNextActions: { [threadId]: action },
       });
@@ -675,7 +653,6 @@ it.effect(
         priority,
         workflow,
         due,
-        target: due,
         action,
         tabId: "issues",
         pending: [],

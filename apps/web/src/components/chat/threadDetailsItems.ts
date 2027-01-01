@@ -4,11 +4,12 @@ import { msg } from "gt-react";
 
 // Ids are stored in client settings, so never rename one.
 export const THREAD_DETAILS_ITEMS = [
+  { id: "linkedWork", label: msg("Linked work"), defaultVisible: true },
   { id: "environment", label: msg("Environment"), defaultVisible: true },
   { id: "workspace", label: msg("Local checkout or worktree"), defaultVisible: true },
   { id: "openIn", label: msg("Open in editor"), defaultVisible: true },
   { id: "scripts", label: msg("Project scripts"), defaultVisible: true },
-  { id: "branch", label: msg("Branch and pull request"), defaultVisible: true },
+  { id: "branch", label: msg("Branch"), defaultVisible: true },
   { id: "gitActions", label: msg("Git actions"), defaultVisible: false },
   { id: "repositories", label: msg("Repositories"), defaultVisible: true },
   {
@@ -29,7 +30,7 @@ export const THREAD_DETAILS_ITEMS = [
   },
   { id: "sideChats", label: msg("Side chats"), defaultVisible: true },
   { id: "tasks", label: msg("Agent tasks"), defaultVisible: false },
-  { id: "usage", label: msg("Usage limits"), defaultVisible: false },
+  { id: "usage", label: msg("Usage limits"), defaultVisible: true },
   { id: "context", label: msg("Context window"), defaultVisible: false },
   {
     id: "machineLoad",
@@ -50,9 +51,9 @@ type ThreadDetailsItemSettings = Pick<
 // Items split out of an older one start as that one was set, until changed here.
 const SPLIT_FROM = { repositories: "gitActions", workspace: "environment" } as const;
 
-// People who turned on the retired Labs toggle keep Usage and Context until they change them here.
+// People who turned on the retired Labs toggle keep Context until they change them here.
 function defaultVisible(item: ThreadDetailsItem, settings: ThreadDetailsItemSettings) {
-  if (item.id === "usage" || item.id === "context") return settings.threadDetailsUsageEnabled;
+  if (item.id === "context") return settings.threadDetailsUsageEnabled;
   if (item.id === "repositories" || item.id === "workspace")
     return settings.threadDetailsItems[SPLIT_FROM[item.id]] ?? true;
   return item.defaultVisible;
@@ -95,7 +96,7 @@ export const THREAD_DETAILS_BLOCKS = [
   { id: "workspace", group: "workspace", label: msg("Local checkout or worktree") },
   { id: "openIn", group: "workspace", label: msg("Open in editor") },
   { id: "scripts", group: "workspace", label: msg("Project scripts") },
-  { id: "branch", group: "versionControl", label: msg("Branch and pull request") },
+  { id: "branch", group: "versionControl", label: msg("Branch") },
   { id: "git", group: "versionControl", label: msg("Git actions") },
   { id: "repositories", group: "versionControl", label: msg("Repositories") },
   {

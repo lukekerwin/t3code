@@ -1,3 +1,4 @@
+import { ServerIcon as DisclosureServerIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { scopeThreadRef } from "@t3tools/client-runtime/environment";
@@ -185,6 +186,7 @@ function ThreadServersList(props: ThreadServersPanelProps) {
   return (
     <ThreadDetailsSection
       headingId="thread-details-servers-heading"
+      disclosure={{ icon: DisclosureServerIcon, summary: servers.length }}
       title={gt({ context: "thread details section: running dev servers" })`Servers`}
     >
       <ul className="m-0 list-none p-0">

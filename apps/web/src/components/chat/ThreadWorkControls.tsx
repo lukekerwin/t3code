@@ -1,6 +1,6 @@
 import { useState, type ReactNode } from "react";
 import { useGT } from "gt-react";
-import { CalendarIcon, CheckIcon, ChevronsUpDownIcon } from "lucide-react";
+import { CalendarIcon, Clock3Icon, PencilIcon, CheckIcon, ChevronsUpDownIcon } from "lucide-react";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
 import { scopedThreadKey } from "@t3tools/client-runtime/environment";
 import { threadWokeAt } from "@t3tools/client-runtime/state/thread-settled";
@@ -36,7 +36,6 @@ function Controls({ environmentId, threadId, compact }: Props) {
     (s) => s.threadPriorities[threadId]?.level,
   );
   const due = useEnvironmentSettings(environmentId, (s) => s.threadDueDates[threadId]?.date);
-  const target = useEnvironmentSettings(environmentId, (s) => s.threadTargets[threadId]?.date);
   const save = useUpdateEnvironmentSettings(environmentId);
   const [editing, setEditing] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
@@ -67,21 +66,25 @@ function Controls({ environmentId, threadId, compact }: Props) {
                 compact
                   ? "w-auto shrink-0 gap-1 px-1.5"
                   : stack
-                    ? "flex-col items-start gap-1"
-                    : "justify-between",
+                    ? "col-span-2 justify-between items-start px-1 text-sm font-semibold leading-snug"
+                    : "w-auto max-w-full gap-1.5 px-1 py-1 text-muted-foreground",
+                !compact && (label === gt`Status` || label === gt`Due date`) && "justify-self-end",
+                !compact &&
+                  (label === gt`Status` || label === gt`Priority`) &&
+                  "p-0.5 [&>span:not(.sr-only)]:rounded-md [&>span:not(.sr-only)]:bg-current/10 [&>span:not(.sr-only)]:px-1.5 [&>span:not(.sr-only)]:py-1 [&>span:not(.sr-only)]:font-medium",
               )}
             />
           }
         >
-          {compact ? (
-            label === gt`Due date` ? (
-              <CalendarIcon aria-hidden className="size-3.5 text-muted-foreground" />
-            ) : null
-          ) : (
-            <span className="text-muted-foreground">{label}</span>
+          <span className="sr-only">{label}</span>
+          {label === gt`Due date` && (
+            <CalendarIcon aria-hidden className="size-3.5 text-muted-foreground" />
           )}
-          {compact && <span className="sr-only">{label}</span>}
+          {label === gt`Effort` && <Clock3Icon aria-hidden className="size-3.5" />}
           {value}
+          {stack && (
+            <PencilIcon aria-hidden className="mt-0.5 size-3.5 shrink-0 text-muted-foreground" />
+          )}
         </PopoverTrigger>
         <PopoverPopup align="end" className="max-h-96 overflow-auto" width="sm">
           <fieldset disabled={saving}>
@@ -92,22 +95,18 @@ function Controls({ environmentId, threadId, compact }: Props) {
       </Popover>
     );
   }
-  function dateField(delivery: boolean) {
-    const date = delivery ? due : target;
-    const label = delivery ? gt`Due date` : gt`Progress target`;
+  function dateField() {
+    const date = due;
+    const label = gt`Due date`;
     const write = (value: string) =>
       commit({
-        [delivery ? "threadDueDates" : "threadTargets"]: {
+        threadDueDates: {
           [threadId]: value ? { date: value, manual: true } : null,
         },
       });
     return field(
       label,
-      date ? (
-        <QueueDateBadge date={date} delivery={delivery} />
-      ) : (
-        <span>{compact ? gt`Set due` : gt`Set date`}</span>
-      ),
+      date ? <QueueDateBadge date={date} /> : <span>{compact ? gt`Set due` : gt`Set date`}</span>,
       <form
         className="p-1"
         onSubmit={(e) => {
@@ -158,12 +157,12 @@ function Controls({ environmentId, threadId, compact }: Props) {
         className="flex shrink-0 items-center [-webkit-app-region:no-drag]"
       >
         {level}
-        {dateField(true)}
+        {dateField()}
       </div>
     );
   return (
     <div data-thread-details-block="work">
-      <div className="border-b p-1.5 text-xs">
+      <div className="grid grid-cols-[minmax(0,1fr)_auto] items-center justify-items-start gap-y-1 border-b border-border/65 px-3 py-3 text-xs">
         {level}
         <WorkFields
           environmentId={environmentId}
@@ -172,8 +171,7 @@ function Controls({ environmentId, threadId, compact }: Props) {
           commit={commit}
           close={() => setEditing(null)}
         >
-          {dateField(true)}
-          {dateField(false)}
+          {dateField()}
         </WorkFields>
       </div>
     </div>
@@ -290,7 +288,10 @@ function WorkFields({
             {status.label}
           </span>
         ) : (
-          gt`Automatic`
+          <span className="flex items-center gap-1">
+            <ChevronsUpDownIcon className="size-3.5" />
+            {gt`Automatic`}
+          </span>
         ),
         [...WorkflowStatus.literals, null].map((s) => (
           <button
@@ -322,13 +323,40 @@ function WorkFields({
           </button>
         )),
       )}
-      {children}
-      {field(gt`Effort`, next?.effort ? effortLabels[next.effort] : "–", editAction)}
+
       {field(
         gt`Next action`,
-        <span className="wrap-anywhere leading-relaxed">{next?.text ?? gt`Add next action`}</span>,
+        <span className="min-w-0 wrap-anywhere">{next?.text ?? gt`Add next action`}</span>,
         editAction,
         true,
+      )}
+      {field(gt`Effort`, next?.effort ? effortLabels[next.effort] : gt`Set effort`, editAction)}
+      {children}
+      {workflow && (workflow.reason || workflow.followUpAt) && (
+        <button
+          type="button"
+          onClick={() => setDialog(workflow.status)}
+          className={cn(
+            item,
+            "col-span-2 items-start px-1 py-1",
+            WORKFLOW_BADGES[workflow.status].className,
+          )}
+        >
+          <TopStatusIcon icon={WORKFLOW_BADGES[workflow.status].icon} className="mt-0.5" />
+          <span className="min-w-0 wrap-anywhere">
+            {workflow.reason}
+            {workflow.followUpAt && (
+              <time className="block" dateTime={workflow.followUpAt}>
+                {new Date(workflow.followUpAt).toLocaleString(undefined, {
+                  month: "short",
+                  day: "numeric",
+                  hour: "numeric",
+                  minute: "2-digit",
+                })}
+              </time>
+            )}
+          </span>
+        </button>
       )}
       {dialog && (
         <WorkflowDialog

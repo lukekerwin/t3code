@@ -1,4 +1,4 @@
-import { ChevronDownIcon, ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
+import { ChevronDownIcon, ChevronRightIcon, SlidersHorizontalIcon, ZapIcon } from "lucide-react";
 import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { AccountFocus, accountCounts, countAccountThread } from "./AccountFocus";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
@@ -26,7 +26,6 @@ import {
   queueScore,
   executionBreakdown,
   queueContext,
-  nextAccountDate,
 } from "../../sidebarPriority";
 import { persistPriority } from "../../hooks/useSettings";
 import { WorkflowDialog } from "./WorkflowDialog";
@@ -162,9 +161,7 @@ export function SidebarWorkFilter({
         <TooltipTrigger
           render={
             <Toggle value="quick" aria-label={gt`Quick wins`}>
-              <span aria-hidden="true" className="text-xs">
-                ⚡
-              </span>
+              <ZapIcon aria-hidden="true" className="size-3.5 text-warning/90" strokeWidth={1.75} />
             </Toggle>
           }
         />
@@ -191,7 +188,7 @@ type TabThread = Pick<SidebarThreadSummary, "environmentId" | "id" | "projectId"
 const threadKeyOf = (thread: TabThread) =>
   scopedThreadKey(scopeThreadRef(thread.environmentId, thread.id));
 
-export function persistThreadTab(
+function persistThreadTab(
   threadKey: string,
   tabId: string,
   mode: "initial" | "explicit" = "explicit",
@@ -302,10 +299,7 @@ export function useSidebarTabs(input: {
     const settings = input.serverConfigs.get(thread.environmentId)?.settings;
     return workflowFor(thread)?.status === "done"
       ? undefined
-      : nextAccountDate(
-          settings?.threadDueDates?.[thread.id]?.date,
-          settings?.threadTargets?.[thread.id]?.date,
-        );
+      : settings?.threadDueDates?.[thread.id]?.date;
   };
   const deadlines: number[] = [];
   if (enabled)
@@ -387,7 +381,6 @@ export function useSidebarTabs(input: {
       const breakdown = executionBreakdown(
         priorityFor(thread)?.reason,
         settings?.threadDueDates?.[thread.id]?.date,
-        settings?.threadTargets?.[thread.id]?.date,
         now,
         quickWins.has(key),
         view === "send",
@@ -437,9 +430,6 @@ export function useSidebarTabs(input: {
       f.delivery === 0.5 && gt`Due tomorrow`,
       f.waiting && (f.send ? gt`Ready to send` : gt`Waiting on us`),
       f.quick && gt`Under 2 min`,
-      f.progress === 0 && gt`Past target`,
-      f.progress === 0.25 && gt`Target today`,
-      f.progress === 0.5 && gt`Target tomorrow`,
     ].filter(Boolean);
     if (item.tie === "age") signals.push(gt`Tied items use oldest first`);
     if (item.tie === "id") signals.push(gt`Same time and score, ordered by thread ID`);

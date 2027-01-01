@@ -1,3 +1,4 @@
+import { expandDetails } from "../../../test/expandDetails";
 import "~/index.css";
 import { EnvironmentId, NodeId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { OrchestrationV2ThreadFamily } from "@t3tools/contracts/orchestrationV2";
@@ -152,6 +153,7 @@ function setup() {
 it.each([["merge", "Could not merge back"]])(
   "clears the previous %s error after a successful retry",
   async (action, title) => {
+    using _expanded = expandDetails(["lineage", "side-chats"]);
     setup();
     await using screen = await render(
       <ToastProvider timeout={0}>
@@ -196,6 +198,7 @@ it.each([["merge", "Could not merge back"]])(
 );
 
 it("waits for the title lookup before showing a transfer whose thread has no shell", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   setup();
   const deletedSideChat = "deleted-side-chat";
   state.projection = {
@@ -229,6 +232,7 @@ it("waits for the title lookup before showing a transfer whose thread has no she
 });
 
 it("opens an idle child beside the thread, and in its place with the modifier", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   setup();
   const projection = makeThreadProjectionFixture();
   const childId = ThreadId.make("omitted-child");
@@ -289,6 +293,7 @@ it("opens an idle child beside the thread, and in its place with the modifier", 
 });
 
 it("lays a right-to-left parent thread title out right to left", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   setup();
   const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة";
   state.threadTitles = { source: parentTitle };
@@ -306,6 +311,7 @@ it("lays a right-to-left parent thread title out right to left", async () => {
 });
 
 it("lays a right-to-left title out right to left in the Lineage row tooltip", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   setup();
   const parentTitle = "مراجعة صفحة الإعدادات قبل إطلاق النسخة الجديدة (v2)";
   state.threadTitles = { source: parentTitle };
@@ -328,6 +334,7 @@ it("lays a right-to-left title out right to left in the Lineage row tooltip", as
 });
 
 it("shows a queued follow-up to a linked-environment thread in that thread's one row", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   setup();
   const projection = makeThreadProjectionFixture();
   const remoteChild = {
@@ -380,6 +387,7 @@ it("shows a queued follow-up to a linked-environment thread in that thread's one
 });
 
 it("formats subagent tooltip previews as plain text and hides completion placeholders", async () => {
+  using _expanded = expandDetails(["lineage", "side-chats"]);
   setup();
   const projection = makeThreadProjectionFixture();
   const completed = (id: string, title: string, result: string) => ({

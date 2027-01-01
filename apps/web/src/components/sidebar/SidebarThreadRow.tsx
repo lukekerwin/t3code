@@ -20,7 +20,7 @@ import { formatWorktreePathForDisplay } from "../../worktreeCleanup";
 import { contextMenuSourceOf } from "../../contextMenuSource";
 import { requestCustomSnooze } from "../customSnoozeDialogStore";
 import { useSupportsMultiplePullRequests } from "~/hooks/useSupportsMultiplePullRequests";
-import { nextAccountDate, priorityColor } from "../../sidebarPriority";
+import { priorityColor } from "../../sidebarPriority";
 import { useDeadlinePassed, useNowAfterDeadlines } from "~/hooks/useDeadline";
 import { resolveThreadCurrentPullRequestLink } from "@t3tools/client-runtime/thread-pull-requests";
 import { useDraggable } from "@dnd-kit/core";
@@ -73,6 +73,7 @@ import {
   Undo2Icon,
   UnplugIcon,
   XIcon,
+  ZapIcon,
 } from "lucide-react";
 import {
   memo,
@@ -333,7 +334,40 @@ export function SidebarProviderStack(props: {
   );
 }
 
-export function QueueDateBadge({ date, delivery }: { date: string; delivery: boolean }) {
+export function QuietQueueDate({ date }: { date: string }) {
+  const gt = useGT();
+  const now = new Date(useNowMinute() + ":00.000Z");
+  // Compare calendar days so a daylight-saving change cannot shift the label.
+  const today = Date.UTC(now.getFullYear(), now.getMonth(), now.getDate());
+  const days = (Date.parse(date + "T00:00:00Z") - today) / 86400000;
+  const label =
+    days < 0
+      ? gt`${{ days: -days }}d late`
+      : days === 0
+        ? gt`Today`
+        : days === 1
+          ? gt`Tomorrow`
+          : new Date(date + "T00:00:00").toLocaleDateString(undefined, {
+              month: "short",
+              day: "numeric",
+            });
+  return (
+    <time
+      dateTime={date}
+      aria-label={gt`Due date` + " " + date + ", " + label}
+      data-testid="queue-date"
+      className={cn(
+        "inline-flex shrink-0 items-center gap-1.5 whitespace-nowrap tabular-nums before:h-2.5 before:w-px before:bg-sidebar-foreground/15",
+        days < 0 && "font-medium text-destructive",
+        days === 0 && "font-semibold text-sidebar-foreground",
+      )}
+    >
+      {label}
+    </time>
+  );
+}
+
+export function QueueDateBadge({ date }: { date: string }) {
   const gt = useGT();
   // Advance by a local calendar day so DST never shifts the color change.
   const midnight = new Date(date + "T00:00:00");
@@ -342,13 +376,11 @@ export function QueueDateBadge({ date, delivery }: { date: string; delivery: boo
   return (
     <span
       data-testid="queue-date"
-      aria-label={(delivery ? gt`Due date` : gt`Progress target`) + " " + date}
+      aria-label={gt`Due date` + " " + date}
       className={cn(
         "inline-flex shrink-0 items-center rounded px-1.5 text-2xs leading-4 font-medium tabular-nums",
         past
-          ? delivery
-            ? "bg-destructive/15 text-destructive"
-            : "bg-destructive/5 text-destructive"
+          ? "bg-destructive/15 text-destructive"
           : started
             ? "bg-warning/10 text-warning-foreground"
             : "bg-success/10 text-success-foreground",
@@ -366,7 +398,6 @@ export function HandoffDetails({
   action,
   priority,
   delivery,
-  target,
   workflow,
 }: {
   queuePosition?: number | undefined;
@@ -374,11 +405,10 @@ export function HandoffDetails({
   action: ThreadNextAction | null | undefined;
   priority: ServerSettings["threadPriorities"][string] | undefined;
   delivery: ServerSettings["threadDueDates"][string] | undefined;
-  target: ServerSettings["threadTargets"][string] | undefined;
   workflow: ThreadWorkflow | null | undefined;
 }) {
   const gt = useGT();
-  if (!queuePosition && !action && !priority && !delivery && !target && !workflow) return null;
+  if (!queuePosition && !action && !priority && !delivery && !workflow) return null;
   const day = (date: string) =>
     new Date(date + "T00:00:00").toLocaleDateString(undefined, {
       month: "short",
@@ -451,7 +481,6 @@ export function HandoffDetails({
           )
         )}
         {delivery && timing(gt`Due date`, day(delivery.date), delivery.reason)}
-        {target && timing(gt`Progress target`, day(target.date), target.reason)}
         {workflow &&
           (workflow.followUpAt || workflow.reason) &&
           timing(
@@ -1056,6 +1085,7 @@ export function resolveSidebarThreadStatus(
 }
 
 export function ThreadTopStatusLabel(props: {
+  quiet?: boolean;
   topStatus: { label: string; icon: keyof typeof TOP_STATUS_ICONS; className: string };
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
@@ -1073,7 +1103,9 @@ export function ThreadTopStatusLabel(props: {
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
           timeline speak status changes instead. */}
-      {topStatus.label}
+      <span className={props.quiet ? "font-normal text-secondary-label" : undefined}>
+        {topStatus.label}
+      </span>
       {durationStart !== null ? (
         <span aria-hidden>
           <WorkingDuration environmentId={thread.environmentId} startedAt={durationStart} />
@@ -1338,9 +1370,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const delivery = useEnvironmentSettings(thread.environmentId, (s) =>
     s.sidebarTabs.length ? s.threadDueDates?.[thread.id] : null,
   );
-  const target = useEnvironmentSettings(thread.environmentId, (s) =>
-    s.sidebarTabs.length ? s.threadTargets?.[thread.id] : null,
-  );
+
   const priority = useEnvironmentSettings(thread.environmentId, (s) =>
     s.sidebarTabs.length ? s.threadPriorities?.[thread.id] : null,
   );
@@ -1364,11 +1394,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       )
     : null;
   const effort = nextAction?.effort ? effortLabels[nextAction.effort] : null;
-  const nextDate =
-    savedWorkflow?.status === "done" ? undefined : nextAccountDate(delivery?.date, target?.date);
-  const dateBadge = nextDate ? (
-    <QueueDateBadge date={nextDate} delivery={nextDate === delivery?.date} />
-  ) : null;
+  const nextDate = savedWorkflow?.status === "done" ? undefined : delivery?.date;
+  const dateBadge = nextDate ? <QueueDateBadge date={nextDate} /> : null;
   const workflow = status === "ready" && !isWoke ? savedWorkflow : null;
   const due = useDeadlinePassed(workflow?.followUpAt ? Date.parse(workflow.followUpAt) : null);
   const topStatus = workflow
@@ -1427,7 +1454,6 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           action={nextAction}
           priority={priority}
           delivery={delivery}
-          target={target}
           workflow={workflow}
         />
       }
@@ -1870,7 +1896,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       project={props.project}
       fallbackProjects={projectIconFallbacks}
       className={cn(
-        compact ? "size-5 shrink-0" : "size-4 shrink-0",
+        compact ? "size-6 shrink-0 rounded-md" : "size-4 shrink-0",
         variant === "outline" &&
           variantAction === "unsettle" &&
           `transition-opacity ${DIMMED_PROJECT_ICON_CLASS_NAME}`,
@@ -1961,7 +1987,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel quiet={compact} topStatus={topStatus} status={status} thread={thread} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {
@@ -2152,19 +2178,29 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           hasContent: (token) => nodeFor(token) !== null,
         },
   );
-  const sparse =
-    compact &&
-    !dateBadge &&
-    !effort &&
-    !showPin &&
-    !prBadge &&
-    (!nextAction || topic === nextAction.text);
+  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
+  const queuePr = compact && shows("pullRequest") ? prBadge : null;
+  const sparse = compact && !dateBadge && !effort && !showPin && !queuePr;
+  const effortLabel = effort ? (
+    <span className="inline-flex shrink-0 items-center gap-0.5 whitespace-nowrap tabular-nums">
+      {nextAction?.effort === "under-2" && (
+        <ZapIcon
+          aria-hidden="true"
+          className="size-[0.8125rem] text-warning/90"
+          strokeWidth={1.75}
+        />
+      )}
+      {effort}
+    </span>
+  ) : null;
   const queuePriority = compact ? (
     <span
       data-testid="queue-priority"
       className={cn(
         "shrink-0 text-xs font-semibold tabular-nums",
-        priorityColor[priority?.level ?? "P2"],
+        priority?.level === "P0" || priority?.level === "P1"
+          ? priorityColor[priority.level]
+          : "text-muted-foreground",
       )}
     >
       {priority?.level ?? "P2"}
@@ -2198,10 +2234,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
     >
       {showAction && nextAction && (
         <span className="flex min-w-0 items-center gap-1.5 text-xs text-muted-foreground">
-          <span className="shrink-0 tabular-nums">
-            {nextAction.effort === "under-2" ? "⚡" : "↳"}
-            {effort}
-          </span>
+          {effortLabel}
           <span className="truncate" dir="auto">
             {nextAction.text}
           </span>
@@ -2216,16 +2249,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const titleLineItems = renderLine("middle", tokensFor("middle"));
   // Matches the rendered height so content-visibility reserves the right space before a row paints.
   // A growing title is hinted at one line: a card that has not painted yet can be one line short.
-  // Summed in px at the 16px default, then set in rem so the card grows with the interface font
-  // size like its contents do.
-  const cardHeight = `${sidebarCardHeightRem({
-    middleFolds,
-    bottomFolds,
-    titleLine,
-    reservesWrappedTitle: titleWraps && !titleGrows,
-  })}rem`;
-  const shows = (id: SidebarRowItemId) => !props.layout.hidden.some((token) => token.id === id);
-
+  // Quiet rows reserve two 20px lines, a 4px gap and 6px padding on each side.
+  const cardHeight = compact
+    ? sparse
+      ? "2.625rem"
+      : "3.5rem"
+    : `${sidebarCardHeightRem({
+        middleFolds,
+        bottomFolds,
+        titleLine,
+        reservesWrappedTitle: titleWraps && !titleGrows,
+      })}rem`;
   if (variant !== "card") {
     const outline = variant === "outline";
     const multiline = variant === "folder-multiline" || outline;
@@ -2526,7 +2560,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       className={cn(
         "list-none [content-visibility:auto]",
         compact
-          ? "bg-sidebar-foreground/[0.065] [&:not([data-queue-row]+*)]:rounded-t-lg [&:not(:has(+[data-queue-row]))]:rounded-b-lg"
+          ? "relative bg-sidebar-foreground/5 [&:has(+[data-queue-row])]:after:absolute [&:has(+[data-queue-row])]:after:inset-e-3 [&:has(+[data-queue-row])]:after:start-20 [&:has(+[data-queue-row])]:after:bottom-0 [&:has(+[data-queue-row])]:after:h-px [&:has(+[data-queue-row])]:after:bg-sidebar-foreground/10 [&:not([data-queue-row]+*)]:rounded-t-lg [&:not(:has(+[data-queue-row]))]:rounded-b-lg"
           : "py-0.5",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
@@ -2565,7 +2599,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            compact && "grid grid-cols-[max-content_1.25rem_minmax(0,1fr)] gap-x-2 gap-y-1",
+            compact &&
+              "grid grid-cols-[max-content_2rem_minmax(0,1fr)_auto] items-center gap-x-2 gap-y-1 py-1.5",
             compact && !sparse && "grid-rows-2",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
@@ -2576,19 +2611,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 data-testid="queue-rank"
                 className={cn(
-                  "flex min-w-5 items-center justify-center text-xs tabular-nums text-muted-foreground",
-                  !sparse && "row-span-2",
+                  "flex min-w-5 items-center justify-center text-2xs tabular-nums text-muted-foreground",
+                  !sparse && "row-span-2 self-stretch",
                 )}
               >
                 {props.queuePosition}
               </span>
-              <div
-                className={cn("grid place-items-center gap-1", !sparse && "row-span-2 self-start")}
-              >
+              <div className={cn("grid place-items-center gap-1", !sparse && "row-span-2")}>
                 <span
                   role="img"
                   aria-label={props.projectDisplayName ?? gt`Project`}
-                  className="flex size-5 items-center justify-center"
+                  className="flex size-8 items-center justify-center rounded-lg bg-sidebar-foreground/5"
                 >
                   {projectFavicon ?? props.projectDisplayName?.slice(0, 1)}
                 </span>
@@ -2597,7 +2630,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           )}
           <div
             className={cn(
-              "flex min-w-0 gap-1.5",
+              compact && !sparse ? "contents" : "flex min-w-0 gap-1.5",
+              compact && sparse && "col-span-2",
               titleWraps && titleLine === "top" ? "h-10 items-start" : "h-5 items-center",
             )}
           >
@@ -2630,6 +2664,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               <span
                 className={cn(
                   "group/sidebar-status-slot relative ml-auto flex h-5 shrink-0 items-stretch justify-end text-xs",
+                  compact && !sparse && "col-start-4 row-span-2 row-start-1",
                   props.sweepAction !== null && "hidden",
                   jumpHintLabel && JUMP_HINT_SLOT_CLASS_NAME,
                 )}
@@ -2726,7 +2761,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <div
               className={cn(
                 "flex min-w-0 gap-1.5 overflow-x-clip",
-                !compact && "mt-1",
+                compact ? "col-start-3 row-start-2 text-xs text-muted-foreground" : "mt-1",
                 LINE_BADGE_ROOM_CLASS_NAME,
                 titleWraps && titleLine === "middle"
                   ? titleGrows
@@ -2737,29 +2772,17 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             >
               {compact ? (
                 <>
-                  <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip text-xs text-muted-foreground">
+                  <div className="flex min-w-0 items-center gap-1.5 overflow-x-clip text-xs text-muted-foreground">
                     {queuePriority}
                     {pinIndicator}
-                    {effort && (
-                      <span className="shrink-0 tabular-nums text-foreground/80">
-                        {nextAction?.effort === "under-2" ? "⚡" : ""}
-                        {effort}
-                      </span>
-                    )}
-                    {shows("pullRequest") && prBadge}
-                    {nextAction && topic !== nextAction.text && (
-                      <span
-                        dir="auto"
-                        className={cn(
-                          "truncate",
-                          (effort || showPin || prBadge) && "border-s border-border ps-1.5",
-                        )}
-                      >
-                        {topic}
+                    {effortLabel}
+                    {queuePr && (
+                      <span className="inline-flex min-w-0 [&_.contents:not(.text-destructive)]:text-muted-foreground">
+                        {queuePr}
                       </span>
                     )}
                   </div>
-                  {dateBadge}
+                  {nextDate && <QuietQueueDate date={nextDate} />}
                 </>
               ) : (
                 titleLineItems

@@ -201,7 +201,6 @@ const SidebarSet = Tool.make("t3_sidebar_tab_set", {
 const datesResult = Schema.Struct({
   threadId: ThreadId,
   due: Schema.NullOr(ThreadDate),
-  target: Schema.NullOr(ThreadDate),
 });
 export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_thread_snapshot", {
@@ -235,7 +234,7 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_dates_read", {
     ...shared,
     description:
-      "Read delivery due date and next progress target, sources and who last set them. Follow-ups use t3_workflow_read.",
+      "Read the delivery due date, source and who last set it. Follow-ups use t3_workflow_read.",
     parameters: Schema.Struct(sidebarTarget),
     success: datesResult,
   })
@@ -244,12 +243,11 @@ export const EnvironmentToolkit = Toolkit.make(
   Tool.make("t3_dates_set", {
     ...shared,
     description:
-      "Update even hand-set dates as milestones or verified commitments change. Read first. For replacements and clears supply the saved date as expectedDueDate for due or expectedTargetDate for target. Omit on creation. Use YYYY-MM-DD or null to clear a finished target or verified retired deadline. Cite the source in reason. Never defer for age alone. Recheck target and handoff facts after delivery changes. Returns actual saved dates.",
+      "Set a confirmed due date (YYYY-MM-DD) or clear a retired deadline with null. Cite evidence in reason. Read first and pass the saved expectedDueDate for replacements or clears, including manual dates. Omit it on creation. Never defer for age alone. Recheck handoff facts after changes.",
     parameters: Schema.Struct({
       ...sidebarTarget,
-      kind: Schema.Literals(["due", "target"]),
+      kind: Schema.Literal("due"),
       date: Schema.NullOr(AccountDate),
-      expectedTargetDate: Schema.optionalKey(AccountDate),
       expectedDueDate: Schema.optionalKey(AccountDate),
       reason: WorkflowReason,
     }),

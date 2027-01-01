@@ -41,7 +41,6 @@ export function WorkflowDialog({
     (s) => s.threadNextActions?.[thread.id],
   );
   const due = useEnvironmentSettings(thread.environmentId, (s) => s.threadDueDates?.[thread.id]);
-  const target = useEnvironmentSettings(thread.environmentId, (s) => s.threadTargets?.[thread.id]);
   const save = useUpdateEnvironmentSettings(thread.environmentId);
   const [status, setStatus] = useState<WorkflowStatus | "automatic">(
     initialStatus ?? current?.status ?? "automatic",
@@ -73,7 +72,6 @@ export function WorkflowDialog({
             const at = String(data.get("followUpAt") ?? "");
             if (needsReason && !reason) return;
             const dueDate = String(data.get("due") ?? "");
-            const targetDate = String(data.get("target") ?? "");
             const changed =
               status !== (current?.status ?? "automatic") ||
               (needsReason && reason !== (current?.reason ?? "")) ||
@@ -101,13 +99,6 @@ export function WorkflowDialog({
                   ? {
                       threadDueDates: {
                         [thread.id]: dueDate ? { date: dueDate, manual: true } : null,
-                      },
-                    }
-                  : {}),
-                ...(targetDate !== (target?.date ?? "")
-                  ? {
-                      threadTargets: {
-                        [thread.id]: targetDate ? { date: targetDate, manual: true } : null,
                       },
                     }
                   : {}),
@@ -175,7 +166,7 @@ export function WorkflowDialog({
               </select>
             </label>
           </div>
-          <div className="grid grid-cols-2 gap-2">
+          <div className="grid gap-2">
             <label>
               {gt`Due date`}
               <input
@@ -185,17 +176,8 @@ export function WorkflowDialog({
                 defaultValue={due?.date ?? ""}
               />
             </label>
-            <label>
-              {gt`Progress target`}
-              <input
-                className="block w-full rounded border bg-background p-2"
-                type="date"
-                name="target"
-                defaultValue={target?.date ?? ""}
-              />
-            </label>
           </div>
-          <p className="text-muted-foreground">{gt`Work can start now. Agents can revise these dates when milestones or confirmed commitments change.`}</p>
+          <p className="text-muted-foreground">{gt`Work can start now. Set a due date only for a confirmed deadline.`}</p>
           {needsReason && (
             <label>
               {gt`Reason`}

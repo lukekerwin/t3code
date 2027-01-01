@@ -4,12 +4,12 @@ import { threadIssueKeyOf, type ThreadIssueLink } from "@t3tools/contracts/issue
 import { formatCount } from "@t3tools/shared/usageFormat";
 import { useGT, useLocale, plural, part } from "gt-react";
 import { MessageSquareIcon } from "lucide-react";
-import { memo, type MouseEvent } from "react";
+import { type MouseEvent } from "react";
 
 import { useFormattingLocale } from "~/i18n/I18nProvider";
 import { cn } from "~/lib/utils";
 import { useRightPanelStore } from "~/rightPanelStore";
-import { useThreadIssueLinks } from "~/state/entities";
+
 import { useLinkedIssueDetail } from "~/state/issues";
 import { environmentPresentations } from "~/state/presentation";
 import { textDirection } from "~/textDirection";
@@ -33,7 +33,7 @@ import { ThreadDetailsControl, ThreadDetailsMoreButton } from "./ThreadDetailsCo
 import { preloadIssueDetailPanel } from "./rightPanelSurfacePreload";
 import { SharedTooltipTrigger } from "../ui/shared-tooltip";
 
-function LinkedIssueRow({
+export function LinkedIssueRow({
   link,
   threadRef,
   compact,
@@ -187,6 +187,7 @@ function LinkedIssueRow({
         <span aria-hidden className="shrink-0 tabular-nums">
           {link.displayKey}
         </span>
+        {state && <span className="truncate">· {state.label}</span>}
         {trackerIcon}
         {status}
       </div>
@@ -247,14 +248,3 @@ export function ThreadDetailsIssueRows({
     </>
   );
 }
-
-// Panel parents re-render on every shell and config change; only the issue links matter here.
-export const ThreadDetailsThreadIssueRows = memo(
-  function ThreadDetailsThreadIssueRows({ threadRef }: { threadRef: ScopedThreadRef }) {
-    const links = useThreadIssueLinks(threadRef);
-    return <ThreadDetailsIssueRows links={links} threadRef={threadRef} />;
-  },
-  (previous, next) =>
-    previous.threadRef.environmentId === next.threadRef.environmentId &&
-    previous.threadRef.threadId === next.threadRef.threadId,
-);

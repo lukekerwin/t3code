@@ -61,7 +61,12 @@ import type { Project } from "../types";
 import Sidebar from "./Sidebar";
 import { DEFAULT_SIDEBAR_TABS, useQueueType } from "../sidebarTabs";
 import { THREAD_JUMP_HINT_SHOW_DELAY_MS } from "./Sidebar.logic";
-import { HandoffDetails, QueueDateBadge, SortableThreadRow } from "./sidebar/SidebarThreadRow";
+import {
+  HandoffDetails,
+  QueueDateBadge,
+  QuietQueueDate,
+  SortableThreadRow,
+} from "./sidebar/SidebarThreadRow";
 import { SharedTooltipProvider } from "./ui/shared-tooltip";
 import { SidebarProvider } from "./ui/sidebar";
 
@@ -1913,13 +1918,18 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
   const settings = {
     ...DEFAULT_SERVER_SETTINGS,
     threadNextActions: {
+      "thread-1": {
+        text: "Review longer task",
+        effort: "5-15" as const,
+        updatedAt: "2026-12-25T14:00:00Z",
+      },
       "thread-2": {
         text: "Review the revised handoff and share any final feedback before the rollout",
         effort: "under-2" as const,
         updatedAt: "2026-12-25T14:00:00Z",
       },
     },
-    threadTargets: { "thread-2": { date: "2026-12-22", manual: false } },
+    threadDueDates: { "thread-2": { date: "2026-12-22", manual: false } },
   };
   vi.mocked(useEnvironmentSettings).mockImplementation(function useRowSettings(_id, selector) {
     return useMergedSettings(settings, selector);
@@ -1989,6 +1999,9 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
       el.closest("[data-sidebar-row]")?.textContent?.includes(label),
     )?.textContent;
   const compactRows = screen.container.querySelectorAll("[data-queue-row]");
+  const longer = screen.getByText("Review longer task").element().closest("[data-queue-row]")!;
+  expect(longer.textContent).toContain("5–15m");
+  expect(longer.querySelector("svg.lucide-zap")).toBeNull();
   expect(
     [...compactRows].some(
       (item) =>
@@ -2021,7 +2034,9 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     .closest<HTMLElement>("[data-sidebar-row]")!;
   expect(row.textContent).toContain("Review the revised");
   expect(row.textContent).not.toContain("Target");
-  expect(row.textContent).toContain("12/22");
+  expect(row.querySelector("time[data-testid=queue-date]")?.getAttribute("datetime")).toBe(
+    "2026-12-22",
+  );
   expect(row.textContent).not.toContain("Clients");
   expect(row.textContent).not.toContain("Slack");
   const rank = row.querySelector('[data-testid="queue-rank"]')!;
@@ -2030,7 +2045,8 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     row.style.width = width + "px";
     const box = row.getBoundingClientRect();
     expect(date.getBoundingClientRect().right).toBeLessThanOrEqual(box.right);
-    expect(date.getBoundingClientRect().right).toBeGreaterThan(box.right - 24);
+    expect(date.getBoundingClientRect().right).toBeLessThan(box.right - 24);
+    expect(box.height).toBeCloseTo(56, 0);
     expect(rank.getBoundingClientRect().height).toBeGreaterThan(35);
     const logo = rank.nextElementSibling!.querySelector('[role="img"]')!;
     const priority = row.querySelector('[data-testid="queue-priority"]')!;
@@ -2039,7 +2055,7 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
       .element();
     const centerY = (el: Element) =>
       el.getBoundingClientRect().top + el.getBoundingClientRect().height / 2;
-    expect(Math.abs(centerY(logo) - centerY(title))).toBeLessThan(1);
+    expect(Math.abs(centerY(logo) - centerY(row))).toBeLessThan(1);
     expect(Math.abs(centerY(priority) - centerY(date))).toBeLessThan(2);
     expect(logo.getBoundingClientRect().right).toBeLessThan(title.getBoundingClientRect().left);
     expect(priority.textContent).toBe("P2");
@@ -2048,13 +2064,16 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     ).toBeLessThan(2);
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
   }
-  expect(content()).toContain("Thread 2");
-  await vi.waitFor(() => expect(content()).not.toContain("Thread 1"));
+  expect(row.textContent).not.toContain("Thread 2");
+  expect(row.textContent).toContain("<2m");
+  expect(row.textContent).not.toContain("⚡");
+  expect(row.querySelector("svg.lucide-zap")).toBeTruthy();
+  await vi.waitFor(() => expect(content()).not.toContain("Review longer task"));
   await page.getByRole("button", { name: /Background 1/ }).click();
   expect(content()).toContain("Thread 3");
   await filters.click();
   await page.getByRole("button", { name: /Global queue/ }).click();
-  expect(content()).toContain("Thread 1");
+  expect(content()).toContain("Review longer task");
 });
 
 it("separates the next action, priority, date and follow-up in a narrow thread card", async () => {
@@ -2073,8 +2092,7 @@ it("separates the next action, priority, date and follow-up in a narrow thread c
           updatedAt: "2026-12-22T12:00Z",
         }}
         priority={{ level: "P1", manual: false, reason: "Onboarding depends on recordings." }}
-        target={{ date: "2026-12-22", manual: false, reason: "Confirm availability." }}
-        delivery={null}
+        delivery={{ date: "2026-12-22", manual: false, reason: "Confirm availability." }}
         workflow={{
           status: "waiting",
           manual: false,
@@ -2088,18 +2106,37 @@ it("separates the next action, priority, date and follow-up in a narrow thread c
   expect(root.scrollWidth).toBeLessThanOrEqual(root.clientWidth + 1);
   expect([...root.querySelectorAll("dt")].map((x) => x.textContent)).toEqual([
     "P1",
-    "Progress target",
+    "Due date",
     "Follow-up",
   ]);
   expect(root.textContent).toContain("<2m");
   expect(root.textContent).toContain("Follow up with Chris");
   expect(root.textContent).toContain("Confirm the onboarding date before booking.");
-  expect(root.textContent).not.toContain("Due date");
+  expect(root.textContent).not.toContain("Progress target");
+});
+
+it("keeps quiet dates relative to local calendar days across daylight saving", async () => {
+  const mock = vi.mocked(useNowMinute);
+  using stack = new DisposableStack();
+  stack.defer(() => mock.mockReset());
+  mock.mockReturnValue(new Date(2027, 2, 14, 12).toISOString().slice(0, 16));
+  await using screen = await render(
+    <div>
+      <QuietQueueDate date="2027-03-13" />
+      <QuietQueueDate date="2027-03-14" />
+      <QuietQueueDate date="2027-03-15" />
+      <QuietQueueDate date="2027-03-16" />
+    </div>,
+  );
+  expect(screen.getByText("1d late").element().className).toContain("text-destructive");
+  expect(screen.getByText("Today").element().className).toContain("font-semibold");
+  expect(screen.getByText("Tomorrow").element().getAttribute("datetime")).toBe("2027-03-15");
+  expect(screen.getByText("Mar 16").element().className).not.toContain("bg-success");
 });
 
 it("changes a zero-padded queue badge at each local midnight without remounting", async () => {
   using _timers = fakeTimers({ now: new Date(2027, 0, 4, 23, 59, 59) });
-  await using screen = await render(<QueueDateBadge date="2027-01-05" delivery />);
+  await using screen = await render(<QueueDateBadge date="2027-01-05" />);
   const badge = screen.getByTestId("queue-date").element();
   expect(badge.textContent).toBe("01/05");
   expect(badge.getAttribute("aria-label")).toContain("Due date");
@@ -2108,10 +2145,6 @@ it("changes a zero-padded queue badge at each local midnight without remounting"
   expect(badge.className).toContain("bg-warning");
   await act(() => vi.advanceTimersByTime(86400000));
   expect(badge.className).toContain("bg-destructive/15");
-  await using target = await render(<QueueDateBadge date="2027-01-05" delivery={false} />);
-  expect(target.container.querySelector('[data-testid="queue-date"]')?.className).toContain(
-    "bg-destructive/5",
-  );
 });
 
 it("explains ranked rows even without a handoff or an explicit priority", async () => {
@@ -2122,7 +2155,7 @@ it("explains ranked rows even without a handoff or an explicit priority", async 
       action={null}
       priority={null}
       delivery={null}
-      target={null}
+
       workflow={null}
     />,
   );

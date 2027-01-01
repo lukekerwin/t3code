@@ -1,3 +1,4 @@
+import { TimerIcon as DisclosureTimerIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { thrownErrorMessage } from "@t3tools/client-runtime/errors";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -148,6 +149,7 @@ export function ThreadAutomationsPanel(props: {
   return (
     <ThreadDetailsSection
       headingId="thread-details-automations-heading"
+      disclosure={{ icon: DisclosureTimerIcon, summary: boundTasks.length }}
       title={gt`Automations`}
       data-thread-automations-panel
       actions={

@@ -1840,6 +1840,7 @@ export const ServerSettings = Schema.Struct({
   ),
   // A null entry follows the project and blocks reimport of an old client pick.
   threadDueDates: ThreadDates.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
+  // Retain legacy values on disk without promoting estimates to commitments.
   threadTargets: ThreadDates.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   threadNextActions: ThreadNextActions.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
   threadPriorities: ThreadPriorities.pipe(Schema.withDecodingDefault(Effect.succeed({}))),
@@ -2605,7 +2606,6 @@ export const ServerSettingsPatch = Schema.Struct({
   defaultAppearance: Schema.optionalKey(DefaultAppearancePreference),
   defaultAppearanceSetAt: Schema.optionalKey(Schema.String.check(Schema.isMaxLength(64))),
   threadDueDates: Schema.optionalKey(ThreadDates),
-  threadTargets: Schema.optionalKey(ThreadDates),
   threadNextActions: Schema.optionalKey(ThreadNextActions),
   threadPriorities: Schema.optionalKey(ThreadPriorities),
   threadWorkflows: Schema.optionalKey(ThreadWorkflows),

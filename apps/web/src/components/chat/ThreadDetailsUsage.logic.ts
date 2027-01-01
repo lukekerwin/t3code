@@ -24,6 +24,28 @@ export type ThreadDetailsLimits =
 // collectLimitAccounts keys its input by environment; the card reads one, so any id serves.
 const CARD_ENVIRONMENT = EnvironmentId.make("thread-details");
 
+// Keep the selected instance first. Other providers use their own account-wide
+// limits without applying the current thread's model or requesting new access.
+export function threadUsageInstances(
+  active: ProviderInstanceId | null,
+  providers: readonly ServerProvider[],
+) {
+  const ids = new Set<ProviderInstanceId>();
+  if (active !== null) ids.add(active);
+  for (const provider of providers) {
+    if (
+      provider.enabled &&
+      provider.installed &&
+      (provider.driver === "codex" || provider.driver === "claudeAgent") &&
+      provider.usageLimits &&
+      !provider.usageLimits.needsUsageAccess
+    ) {
+      ids.add(provider.instanceId);
+    }
+  }
+  return [...ids];
+}
+
 export function resolveThreadDetailsLimits(
   providerInstanceId: ProviderInstanceId | null,
   model: string | null,

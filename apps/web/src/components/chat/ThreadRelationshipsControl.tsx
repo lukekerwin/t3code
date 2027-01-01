@@ -1,3 +1,5 @@
+import { MessagesSquareIcon as DisclosureMessagesSquareIcon } from "lucide-react";
+import { NetworkIcon as DisclosureNetworkIcon } from "lucide-react";
 import { useAtomValue } from "@effect/atom-react";
 import { threadKey } from "@t3tools/client-runtime/state/entities";
 import { ThreadDetailsControl } from "./ThreadDetailsControl";
@@ -1233,6 +1235,16 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       {lineageVisible ? (
         <ThreadDetailsSection
           headingId="thread-details-lineage-heading"
+          disclosure={{
+            icon: DisclosureNetworkIcon,
+            summary: runningCount
+              ? null
+              : active.length +
+                  previous.length +
+                  remoteActive.length +
+                  remotePrevious.length +
+                  related.length || null,
+          }}
           title={
             runningCount > 0
               ? gt`Lineage · ${{ runningCount }} running`
@@ -1343,6 +1355,7 @@ export const ThreadRelationshipsPanel = memo(function ThreadRelationshipsPanel(p
       {sideChatsVisible ? (
         <ThreadDetailsSection
           headingId="thread-details-side-chats-heading"
+          disclosure={{ icon: DisclosureMessagesSquareIcon, summary: sideChats.length }}
           title={
             runningSideChats > 0 ? gt`Side chats · ${{ runningSideChats }} running` : gt`Side chats`
           }

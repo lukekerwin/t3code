@@ -1,3 +1,4 @@
+import { expandDetails } from "../../../test/expandDetails";
 import { RegistryContext } from "@effect/atom-react";
 import { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { DiscoveredLocalServer } from "@t3tools/contracts/preview";
@@ -128,6 +129,7 @@ const panel = (threadId: string) => (
 );
 
 it("opens a remote server in the system browser through the forward a modified click starts", async () => {
+  using _expanded = expandDetails(["servers"]);
   setup();
   await using _screen = await render(panel("a"));
   await page.getByText("localhost:3000", { exact: true }).click({ modifiers: ["ControlOrMeta"] });
@@ -137,6 +139,7 @@ it("opens a remote server in the system browser through the forward a modified c
 });
 
 it("skips re-renders on unrelated environment config updates when servers are listed", async () => {
+  using _expanded = expandDetails(["servers"]);
   setup();
 
   let updateCommits = 0;

@@ -14,7 +14,7 @@ export function SidebarTabsRow() {
     <SettingsRow
       {...searchableSetting("sidebar-tabs")}
       devicePreference
-      description={gt`Split the sidebar into Builds, Issues and Communication tabs. Threads under ~/Projects/Clients go to Issues unless you pick Builds when starting one; the rest go to Communication. Right-click a thread or project folder to move it.`}
+      description={gt`Filter the global queue by Builds, Issues or Communication. Right-click a thread or project folder to change its category.`}
       control={
         <Switch
           checked={enabled}

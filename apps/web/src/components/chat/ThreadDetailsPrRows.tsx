@@ -1,3 +1,6 @@
+import { threadIssueKeyOf, type ThreadIssueLink } from "@t3tools/contracts/issue";
+import { LinkedIssueRow } from "./ThreadDetailsIssueRows";
+import type { ReactNode } from "react";
 import { ThreadDetailsMoreButton } from "./ThreadDetailsControl";
 import type { EnvironmentId, ProjectId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -9,7 +12,7 @@ import {
   resolveThreadPullRequestChains,
   threadPullRequestKeyOf,
 } from "@t3tools/client-runtime/thread-pull-requests";
-import { useMessages } from "gt-react";
+import { useGT, useMessages } from "gt-react";
 import type { ComponentProps, MouseEvent as ReactMouseEvent } from "react";
 
 import { sourceControlClients } from "@t3tools/client-runtime/source-control-clients";
@@ -64,6 +67,7 @@ function ThreadDetailsPrLinkRow({
   const pr = linked?.pr ?? null;
   return (
     <ThreadDetailsPrRow
+      linkedState={link}
       environmentId={environmentId}
       pr={pr}
       number={link.number}
@@ -79,21 +83,94 @@ function ThreadDetailsPrLinkRow({
   );
 }
 
+function needsAttention(link: ThreadPullRequestLink) {
+  const snapshot = link.snapshot;
+  if (snapshot && snapshot.state !== "open") return false;
+  return (
+    snapshot?.checksState === "failing" ||
+    snapshot?.mergeability === "conflicting" ||
+    Boolean(link.watch?.conflicting || link.watch?.failedChecks.length)
+  );
+}
+
+function LinkedWork({
+  threadRef,
+  issues,
+  requests = [],
+}: {
+  threadRef: ScopedThreadRef;
+  issues: ReadonlyArray<ThreadIssueLink>;
+  requests?: { key: string; urgent: boolean; node: ReactNode }[];
+}) {
+  const gt = useGT();
+  const morePr = useThreadDetailsExpanded(threadRef, "pullRequests");
+  const moreIssues = useThreadDetailsExpanded(threadRef, "issues");
+  const expanded = morePr || moreIssues;
+  const urgent = requests.filter((r) => r.urgent);
+  const normal = requests.filter((r) => !r.urgent);
+  const tickets = issues.map((link) => ({
+    key: threadIssueKeyOf(link) + link.key,
+    node: (
+      <LinkedIssueRow
+        threadRef={threadRef}
+        link={link}
+        compact
+        mountScope="thread-details"
+        onOpen={undefined}
+      />
+    ),
+  }));
+  const rows = [
+    ...urgent,
+    ...tickets.slice(0, normal.length ? 2 : 3),
+    ...normal,
+    ...tickets.slice(normal.length ? 2 : 3),
+  ];
+  if (!rows.length) return null;
+  const limit = Math.max(3, urgent.length);
+  return (
+    <section
+      aria-label={gt`Linked work`}
+      className="border-b border-border/65 px-1.5 py-2"
+      data-thread-details-pr-list=""
+    >
+      <div className="flex items-center justify-between px-2.5 py-1.5 text-sm font-medium">
+        {gt`Linked work`}
+        <span className="text-xs text-muted-foreground tabular-nums">{rows.length}</span>
+      </div>
+      {(expanded ? rows : rows.slice(0, limit)).map((row) => (
+        <div key={row.key}>{row.node}</div>
+      ))}
+      {rows.length > limit && (
+        <ThreadDetailsMoreButton
+          expanded={expanded}
+          remaining={rows.length - limit}
+          onToggle={() => {
+            setThreadDetailsExpanded(threadRef, "pullRequests", !expanded);
+            setThreadDetailsExpanded(threadRef, "issues", !expanded);
+          }}
+        />
+      )}
+    </section>
+  );
+}
+
 function ThreadDetailsPrRows({
   threadRef,
   projectId,
   links,
   currentLink,
   onOpenLink,
+  issues,
   ...row
 }: ComponentProps<typeof ThreadDetailsPrRow> & {
   threadRef: ScopedThreadRef;
   projectId: ProjectId | null;
+  issues: ReadonlyArray<ThreadIssueLink> | undefined;
   links: ReadonlyArray<ThreadPullRequestLink>;
   currentLink: ThreadPullRequestLink | null;
   onOpenLink: (event: ReactMouseEvent<HTMLElement>, url: string) => void;
 }) {
-  const expanded = useThreadDetailsExpanded(threadRef, "pullRequests");
   const watch = useAtomCommand(threadEnvironment.watchPullRequest, { reportFailure: true });
   const stopWatching = (link: ThreadPullRequestLink | null) =>
     link?.watch === undefined
@@ -109,49 +186,58 @@ function ThreadDetailsPrRows({
               watching: false,
             },
           });
-  const currentRow = <ThreadDetailsPrRow {...row} onStopWatching={stopWatching(currentLink)} />;
+  const currentRow = (
+    <ThreadDetailsPrRow
+      linkedState={currentLink}
+      {...row}
+      onStopWatching={stopWatching(currentLink)}
+    />
+  );
   const rest =
     currentLink === null
       ? []
       : pullRequestListLines(resolveThreadPullRequestChains(links))
           .map((line) => line.link)
           .filter((link) => threadPullRequestKeyOf(link) !== threadPullRequestKeyOf(currentLink));
-  if (rest.length === 0) return currentRow;
-
-  // Open, the toggle stays where it was pressed, above the rows it revealed, so it folds them
-  // without a scroll past the list.
-  return (
-    <>
-      {currentRow}
-      <ThreadDetailsMoreButton
-        expanded={expanded}
-        remaining={rest.length}
-        onToggle={() => setThreadDetailsExpanded(threadRef, "pullRequests", !expanded)}
-      />
-      {expanded ? (
-        <div data-thread-details-pr-list className="flex flex-col">
-          {rest.map((link) => (
-            <ThreadDetailsPrLinkRow
-              key={threadPullRequestKeyOf(link)}
-              environmentId={row.environmentId}
-              projectId={projectId}
-              link={link}
-              onOpen={(event) => onOpenLink(event, link.url)}
-              onActed={row.onActed}
-              onStopWatching={stopWatching(link)}
-              composerTarget={row.composerTarget}
-            />
-          ))}
-        </div>
-      ) : null}
-    </>
+  const renderLink = (link: ThreadPullRequestLink) => (
+    <ThreadDetailsPrLinkRow
+      key={threadPullRequestKeyOf(link)}
+      environmentId={row.environmentId}
+      projectId={projectId}
+      link={link}
+      onOpen={(event) => onOpenLink(event, link.url)}
+      onActed={row.onActed}
+      onStopWatching={stopWatching(link)}
+      composerTarget={row.composerTarget}
+    />
   );
+  if (issues)
+    return (
+      <LinkedWork
+        threadRef={threadRef}
+        issues={issues}
+        requests={[
+          {
+            key: currentLink ? threadPullRequestKeyOf(currentLink) : String(row.number),
+            urgent: currentLink !== null && needsAttention(currentLink),
+            node: currentRow,
+          },
+          ...rest.map((link) => ({
+            key: threadPullRequestKeyOf(link),
+            urgent: needsAttention(link),
+            node: renderLink(link),
+          })),
+        ]}
+      />
+    );
+  return currentRow;
 }
 
 /** Linked pull requests need no repository; only the branch's own pull request comes from git. */
 export function ThreadDetailsThreadPrRows({
   threadRef,
   project,
+  issues,
   branchPr = null,
   branchSourceControlProvider,
   onActed,
@@ -159,6 +245,7 @@ export function ThreadDetailsThreadPrRows({
 }: {
   threadRef: ScopedThreadRef;
   project: EnvironmentProject | null;
+  issues?: ReadonlyArray<ThreadIssueLink>;
   branchPr?: VcsStatusResult["pr"];
   branchSourceControlProvider?: VcsStatusResult["sourceControlProvider"];
   onActed?: () => void;
@@ -186,11 +273,13 @@ export function ThreadDetailsThreadPrRows({
           projects.filter((candidate) => candidate.environmentId === threadRef.environmentId),
           parsed,
         ) ?? project);
-  if (number === undefined || url === undefined) return null;
+  if (number === undefined || url === undefined)
+    return issues ? <LinkedWork threadRef={threadRef} issues={issues} /> : null;
   return (
     <ThreadDetailsPrRows
       threadRef={threadRef}
       projectId={thread?.projectId ?? null}
+      issues={issues}
       links={thread?.pullRequests ?? []}
       currentLink={currentLink}
       onOpenLink={openPrLink}

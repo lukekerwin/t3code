@@ -7,7 +7,6 @@ import {
   queueScore,
   rankFolders,
   dateRank,
-  nextAccountDate,
 } from "./sidebarPriority";
 
 it("keeps waiting and working in tier and sinks only completed work", () => {
@@ -41,12 +40,11 @@ it("brings imminent work forward without penalizing work that can start early", 
   expect(dateRank("2026-12-25", now)).toBe(dateRank(undefined, now));
   expect(dateRank("2026-12-18", now)).toBeLessThan(dateRank("2026-12-19", now));
   expect(dateRank("2026-12-20", now)).toBeLessThan(dateRank(undefined, now));
-  expect(nextAccountDate("2026-12-23", "2026-12-20")).toBe("2026-12-20");
 });
 
 it("orders work within a level without crossing priority boundaries", () => {
   const rank = (reason: string, quick = false, due?: string) =>
-    executionRank(reason, due, undefined, "2026-12-22T13:00:00", quick, false);
+    executionRank(reason, due, "2026-12-22T13:00:00", quick, false);
   const scores = [
     rank("Customer impact:"),
     rank("Commitment:", false, "2026-12-22"),
@@ -60,18 +58,11 @@ it("orders work within a level without crossing priority boundaries", () => {
   expect(Math.max(...scores)).toBeLessThan(1);
 });
 
-it("explains the same score used for sorting and separates targets from commitments", () => {
+it("explains the same score used for sorting and distinguishes undated work from commitments", () => {
   const now = "2026-12-25T12:00:00";
-  const target = executionBreakdown(undefined, undefined, "2026-12-24", now, true, false);
-  expect(target).toMatchObject({ progress: 0, delivery: 0.75, commitment: false, quick: true });
-  const due = executionBreakdown(
-    "Customer impact: outage",
-    "2026-12-26",
-    undefined,
-    now,
-    false,
-    true,
-  );
+  const undated = executionBreakdown(undefined, undefined, now, true, false);
+  expect(undated).toMatchObject({ delivery: 0.75, commitment: false, quick: true });
+  const due = executionBreakdown("Customer impact: outage", "2026-12-26", now, false, true);
   expect(due).toMatchObject({
     delivery: 0.5,
     impact: true,
@@ -79,7 +70,7 @@ it("explains the same score used for sorting and separates targets from commitme
     waiting: true,
     send: true,
   });
-  expect(due.score).toBeLessThan(target.score);
+  expect(due.score).toBeLessThan(undated.score);
 });
 it("counts tier positions before filtering and distinguishes stable ties", () => {
   const keys = ["a", "b", "c", "d", "e"];

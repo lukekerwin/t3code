@@ -10,6 +10,7 @@ import {
 
 describe("thread details items", () => {
   it.each([
+    { legacy: false, items: {}, usage: true, context: false, repositories: true },
     {
       legacy: true,
       items: { usage: false },
