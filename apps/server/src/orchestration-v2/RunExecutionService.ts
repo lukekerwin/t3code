@@ -2778,7 +2778,6 @@ export const layer: Layer.Layer<
                       message:
                         knownProviderFailureMessage(squashed) ??
                         userFacingDatabaseErrorMessage(squashed),
-                      class: "unknown",
                     }),
                     latestItemOrdinal + 1,
                   );

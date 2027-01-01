@@ -1,3 +1,4 @@
+import { makeProviderFailure } from "@t3tools/provider-core/server/failure";
 import * as FetchHttpClient from "effect/http/FetchHttpClient";
 import * as FeatureFlags from "@t3tools/shared/FeatureFlags";
 import * as ServerSecretStore from "../auth/ServerSecretStore.ts";
@@ -4512,7 +4513,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         branch: null,
         worktreePath: process.cwd(),
       });
-      const send = (key: string, createdBy: "user" | "agent", start: boolean) =>
+      const send = (key: string, createdBy: "user" | "agent", start: boolean, task?: string) =>
         orchestrator.dispatch({
           type: "message.dispatch",
           createdBy,
@@ -4520,6 +4521,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
           commandId: CommandId.make(`${threadId}:message:${key}`),
           threadId,
           messageId: MessageId.make(`${threadId}:message:${key}`),
+          ...(task ? { scheduledTaskId: ScheduledTaskId.make(task), freshContext: true } : {}),
           text: key,
           attachments: [],
           modelSelection,
@@ -4565,6 +4567,11 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         status: "completed" | "failed",
         revision = "",
         patch: Partial<OrchestrationV2Run> = {},
+        failure = makeProviderFailure({
+          class: "provider_error",
+          message: "Provider failed.",
+          code: "provider_failed",
+        }),
       ) =>
         Effect.gen(function* () {
           const run = yield* runFor(key);
@@ -4598,12 +4605,7 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
                         startedAt: now,
                         completedAt: now,
                         updatedAt: now,
-                        failure: {
-                          class: "provider_error" as const,
-                          message: "Provider failed.",
-                          code: "provider_failed",
-                          retryable: null,
-                        },
+                        failure,
                       },
                     },
                   ]
@@ -4638,6 +4640,35 @@ it.layer(layerTest)("OrchestrationV2LayerLive lifecycle", (it) => {
         });
       return { send, runFor, end, startedRunIds, releasedAfter, awaitHeld };
     });
+
+  it.effect(
+    "a Codex thread/start timeout lets only the next fresh occurrence of that task run",
+    () =>
+      Effect.gen(function* () {
+        const thread = yield* queueTestThread(ThreadId.make("scheduled-wake"));
+        yield* thread.send("active", "agent", true, "sweep");
+        yield* thread.send("manual", "user", false);
+        yield* thread.send("next", "agent", false, "sweep");
+        yield* thread.end(
+          "active",
+          "failed",
+          "",
+          {},
+          makeProviderFailure({
+            cause: {
+              _tag: "ProviderAdapterEventStreamError",
+              cause: {
+                _tag: "CodexAppServerUnresponsiveError",
+                method: "thread/start",
+              },
+            },
+          }),
+        );
+        yield* thread.awaitHeld("manual");
+        assert.equal(yield* Queue.take(thread.startedRunIds), (yield* thread.runFor("next")).id);
+        assert.isTrue((yield* thread.runFor("manual")).queueHeld);
+      }).pipe(Effect.provide(Layer.fresh(layerTest))),
+  );
 
   it.effect("keeps held agent messages while the thread's worktree setup is unresolved", () =>
     Effect.gen(function* () {

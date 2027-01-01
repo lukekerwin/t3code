@@ -129,6 +129,7 @@ function curatedCauseMessages(cause: unknown): {
   readonly known: string | undefined;
   readonly category: string | undefined;
   readonly code?: string;
+  readonly failureClass?: OrchestrationV2ProviderFailureClass;
 } {
   const seen = new Set<unknown>();
   let category: (typeof PROVIDER_FAILURE_CATEGORIES)[string];
@@ -175,12 +176,21 @@ function curatedCauseMessages(cause: unknown): {
         case "CursorSandboxUnavailableError":
         case "CopilotSdkError":
         case "CodexGoalObjectiveTooLongError":
-        case "CodexAppServerUnresponsiveError":
         case "CodexAppServerRetiredError":
         case "ProviderSetupError":
         case "ProviderAdapterThreadInUseError":
         case "ProviderCompactionUnsupportedError":
           return { known: stringField(cause, "message"), category: categoryMessage() };
+        case "CodexAppServerUnresponsiveError":
+          // A lost thread/start must not hold the next fresh occurrence of the same
+          // schedule. A lost turn/start may already have delivered its prompt.
+          return {
+            known: stringField(cause, "message"),
+            category: categoryMessage(),
+            ...("method" in cause && cause.method === "thread/start"
+              ? { failureClass: "transport_error" as const }
+              : {}),
+          };
         case "CodexAppServerRequestError": {
           // Only Codex's fixed-shape goal validation and managed-requirements
           // text is actionable and safe to show; other request error text stays hidden.
@@ -408,7 +418,7 @@ export function makeProviderFailure(input: {
   const verificationUrl = Option.getOrUndefined(decodeVerificationUrl(input.verificationUrl));
 
   return {
-    class: input.class ?? "unknown",
+    class: input.class ?? curated.failureClass ?? "unknown",
     message: message || DEFAULT_PROVIDER_FAILURE_MESSAGE,
     code,
     retryable: requestTooLarge ? false : (input.retryable ?? null),

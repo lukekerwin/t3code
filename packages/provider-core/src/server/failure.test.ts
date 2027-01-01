@@ -124,15 +124,23 @@ it("preserves actionable T3 errors wrapped by turn startup", () => {
     assert.equal(makeProviderFailure({ cause: Cause.fail(cause) }).message, error.message);
   }
   const unanswered = {
+    method: "turn/start",
     _tag: "CodexAppServerUnresponsiveError",
     message: "Codex app-server did not answer turn/start within 2 minutes.",
   };
-  assert.equal(
-    makeProviderFailure({
-      cause: Cause.fail({ _tag: "ProviderAdapterEventStreamError", cause: unanswered }),
-    }).message,
-    unanswered.message,
-  );
+  const streamFailure = (method: string) =>
+    Cause.fail({
+      _tag: "ProviderAdapterEventStreamError",
+      cause: { ...unanswered, method, message: unanswered.message.replace("turn/start", method) },
+    });
+  const turn = makeProviderFailure({ cause: streamFailure("turn/start") });
+  assert.equal(turn.message, unanswered.message);
+  assert.equal(turn.class, "unknown");
+  const cause = streamFailure("thread/start");
+  const timeout = makeProviderFailure({ cause });
+  assert.equal(timeout.class, "transport_error");
+  assert.equal(timeout.retryable, null);
+  assert.equal(makeProviderFailure({ cause, class: "permission_error" }).class, "permission_error");
 });
 
 it("explains ACP sign-in and MCP startup failures without exposing agent details", () => {
