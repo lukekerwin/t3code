@@ -24,9 +24,11 @@ export function workflowLabels(gt: ReturnType<typeof useGT>) {
 
 export function WorkflowDialog({
   thread,
+  initialStatus,
   close,
 }: {
   thread: { environmentId: EnvironmentId; id: string };
+  initialStatus?: WorkflowStatus;
   close: () => void;
 }) {
   const gt = useGT();
@@ -42,7 +44,7 @@ export function WorkflowDialog({
   const target = useEnvironmentSettings(thread.environmentId, (s) => s.threadTargets?.[thread.id]);
   const save = useUpdateEnvironmentSettings(thread.environmentId);
   const [status, setStatus] = useState<WorkflowStatus | "automatic">(
-    current?.status ?? "automatic",
+    initialStatus ?? current?.status ?? "automatic",
   );
   const [saving, setSaving] = useState(false);
   const needsReason = status === "meeting" || status === "waiting" || status === "blocked";

@@ -17,7 +17,7 @@ import type {
   SpeechTranscriptionOptions,
 } from "@t3tools/contracts/speech";
 
-import { act, render, stubGlobal } from "../../test/render";
+import { act, fakeTimers, render, stubGlobal } from "../../test/render";
 import { GlobalVoiceInputIndicator } from "../components/chat/GlobalVoiceInputIndicator";
 import { VoiceInputSetup } from "../components/chat/VoiceInputSetup";
 import { toastManager } from "../components/ui/toast";
@@ -43,6 +43,7 @@ const mocks = vi.hoisted(() => ({
   cloudVoiceCapable: new Set<string>(),
   canDictate: new Set<string>(),
   prepared: new Map<string, unknown>(),
+  localHost: false,
   primaryEnvironmentId: "primary-env",
   statusRequests: [] as string[],
   statusUnavailable: false,
@@ -86,7 +87,9 @@ vi.mock("../state/session", () => ({
     return Option.some(prepared);
   },
 }));
-vi.mock("../state/clientHostEnvironment", () => ({ useIsClientHostEnvironment: () => false }));
+vi.mock("../state/clientHostEnvironment", () => ({
+  useIsClientHostEnvironment: (id: string) => mocks.localHost && id === mocks.primaryEnvironmentId,
+}));
 vi.mock("../state/environments", () => ({
   usePrimaryEnvironmentId: () => mocks.primaryEnvironmentId,
 }));
@@ -153,7 +156,7 @@ vi.mock("../hooks/useSettings", () => ({
     }),
 }));
 vi.mock("./runEnvironmentSpeech", () => ({ runEnvironmentSpeech: Effect.runPromise }));
-vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn() } }));
+vi.mock("../components/ui/toast", () => ({ toastManager: { add: vi.fn(), close: vi.fn() } }));
 vi.mock("../hooks/showThreadUndoNotice", () => ({ showThreadUndoNotice: vi.fn() }));
 vi.mock("../lib/attachmentUploadQueue", () => ({ releaseDraftAttachments: vi.fn() }));
 vi.mock("@t3tools/client-runtime/voice-input", async (importOriginal) => ({
@@ -267,6 +270,7 @@ function setup(options: { readonly destination?: string | null } = {}) {
   setDestination(options.destination ?? null);
   if (!options.destination) localStorage.removeItem("t3code:voice-audio-grant:v1");
   chooseTranscriptCleanup(false);
+  mocks.localHost = false;
   mocks.primaryEnvironmentId = "primary-env";
   mocks.connected = new Set(["primary-env", THREAD_ENV, "env-a", "env-b"]);
   mocks.voiceCapable = new Set(["primary-env", THREAD_ENV, "env-a", "env-b"]);
@@ -386,6 +390,36 @@ it.each([["nothing is configured", {}]])(
     expect(localStorage.getItem("t3code:voice-audio-grant:v1")).toBeNull();
   },
 );
+
+it("explains a slow first local mic press without starting a late recording", async () => {
+  setup();
+  mocks.localHost = true;
+  mocks.canDictate.delete(mocks.primaryEnvironmentId);
+  await using screen = await render(<Probe />);
+  vi.mocked(toastManager.add).mockClear();
+  {
+    using _timers = fakeTimers();
+    let press: Promise<void> | undefined;
+    await act(() => {
+      press = mocks.voice.start();
+    });
+    expect(toastManager.add).toHaveBeenCalledWith(expect.objectContaining({ type: "loading" }));
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(5000);
+      await press;
+    });
+    expect(toastManager.add).toHaveBeenCalledWith(
+      expect.objectContaining({ title: "Voice input took too long to start" }),
+    );
+  }
+  mocks.canDictate.add(mocks.primaryEnvironmentId);
+  await screen.rerender(<Probe />);
+  await vi.waitFor(() => expect(mocks.voice.available).toBe(true));
+  expect(mocks.microphoneRequests).toEqual([]);
+  await act(() => mocks.voice.start());
+  expect(mocks.voice.state.phase).toBe("recording");
+  await act(() => mocks.voice.cancel());
+});
 
 it.each([true])(
   "sends audio with silence filtering %s only to the chosen environment",

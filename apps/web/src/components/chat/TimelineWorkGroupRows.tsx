@@ -389,7 +389,7 @@ export function WorkDisclosure({
       data-scroll-anchor-ignore
       onClick={onToggle}
       aria-busy={loading}
-      className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
+      className="flex min-w-0 cursor-pointer select-none items-center gap-1 rounded-md px-1 text-sm leading-relaxed text-muted-foreground tabular-nums sm:text-xs transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-ring/70"
     >
       <span>
         {label}
@@ -425,10 +425,10 @@ export function WorkingTimelineRow({ row }: { row: Extract<TimelineRow, { kind: 
   );
   const agents = row.agents;
   return (
-    <div className="border-b border-border/60 pb-2 pt-1 select-none">
+    <div className="border-b border-border/60 pb-1.5 pt-1 select-none">
       <div
         className={cn(
-          "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums",
+          "flex min-w-0 gap-2 text-sm leading-relaxed text-muted-foreground tabular-nums sm:text-xs",
           agents ? "min-h-6 items-center" : "h-6 items-baseline px-1",
         )}
       >
@@ -588,7 +588,7 @@ function LiveActivityRow({
   return (
     <div
       ref={animated ? observeVisibleAnimation : undefined}
-      className="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed"
+      className="relative min-h-6 w-fit max-w-full min-w-0 overflow-hidden rounded-md text-sm leading-relaxed sm:text-xs"
     >
       <LiveActivityContent
         label={label}

@@ -1,3 +1,4 @@
+import appCss from "../index.css?inline";
 import { recordServerClock } from "@t3tools/client-runtime/clock";
 import {
   scopeProjectRef,
@@ -2149,4 +2150,145 @@ it("keeps an unused side chat with an unsent draft when closing its tab", async 
   await vi.waitFor(() =>
     expect(dispatchedCommands().map((command) => command.type)).toContain("thread.delete"),
   );
+});
+
+it("keeps desktop actions beside the growing prompt and model controls underneath", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const thread = threadWithHistory("thread-inline-prompt", 1);
+  using _environment = installFakeEnvironment([thread]);
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const surface = editor.element().closest<HTMLElement>("[data-chat-composer-surface]")!;
+  const bounds = (selector: string) => surface.querySelector(selector)!.getBoundingClientRect();
+  await vi.waitFor(() => expect(getComputedStyle(surface).display).toBe("grid"));
+  const initial = editor.element().getBoundingClientRect();
+  const checkInsets = (singleLine: boolean) => {
+    const frame = surface.getBoundingClientRect();
+    const attach = bounds("[data-prompt-attach] button");
+    const send = bounds("[data-prompt-submit] button:last-of-type");
+    const inset = frame.right - send.right;
+    expect(attach.height).toBe(send.height);
+    expect(attach.top).toBe(send.top);
+    expect(attach.left - frame.left).toBe(inset);
+    const rowHeight = Number.parseFloat(getComputedStyle(surface).gridTemplateRows);
+    expect(frame.top + rowHeight - send.bottom).toBeCloseTo(inset, 1);
+    if (singleLine) expect(send.top - frame.top).toBe(inset);
+  };
+  checkInsets(true);
+  expect(bounds("[data-prompt-submit]").left).toBeGreaterThan(initial.right);
+  expect(bounds("[data-chat-composer-footer-controls]").top).toBeGreaterThan(initial.bottom);
+  await userEvent.click(editor);
+  const draft = "A multi-line message with enough words to wrap. ".repeat(9).trim();
+  await insertText(draft);
+  await vi.waitFor(() =>
+    expect(editor.element().getBoundingClientRect().height).toBeGreaterThan(initial.height),
+  );
+  checkInsets(false);
+  expect(surface.scrollWidth).toBeLessThanOrEqual(surface.clientWidth + 1);
+  const shell = surface.closest<HTMLElement>('[data-slot="composer-shell"]')!;
+  shell.style.maxWidth = "400px";
+  await vi.waitFor(() => expect(getComputedStyle(surface).display).not.toBe("grid"));
+  await expect.element(editor).toHaveTextContent(draft);
+  expect(bounds("[data-prompt-submit] button").width).toBeGreaterThan(0);
+});
+
+it("places draft permissions beside the model on desktop", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  using _environment = installFakeEnvironment([]);
+  const draftId = DraftId.make("draft-inline-permissions");
+  useComposerDraftStore
+    .getState()
+    .setProjectDraftThreadId(scopeProjectRef(ENVIRONMENT_ID, PROJECT_ID), draftId, {
+      threadId: ThreadId.make("thread-inline-permissions"),
+    });
+  await page.viewport(1400, 900);
+  await using _app = await openApp(`/draft/${draftId}`);
+  const editor = page.getByTestId("composer-editor");
+  await expect.element(editor).toBeVisible();
+  const permissions = page.getByRole("button", { name: /^Permissions:/ });
+  await expect.element(permissions).toBeVisible();
+  const surface = editor.element().closest<HTMLElement>("[data-chat-composer-surface]")!;
+  const model = surface.querySelector("[data-chat-provider-model-picker]")!.getBoundingClientRect();
+  const access = permissions.element().getBoundingClientRect();
+  expect(access.left).toBeGreaterThanOrEqual(model.right);
+  expect(access.top + access.height / 2).toBeCloseTo(model.top + model.height / 2, 0);
+  const shell = surface.closest<HTMLElement>('[data-slot="composer-shell"]')!;
+  shell.style.maxWidth = "520px";
+  await vi.waitFor(() => {
+    expect(surface.clientWidth).toBeLessThanOrEqual(520);
+    expect(surface.scrollWidth).toBeLessThanOrEqual(surface.clientWidth + 1);
+    const picker = surface
+      .querySelector("[data-chat-provider-model-picker]")!
+      .getBoundingClientRect();
+    const mode = permissions.element().getBoundingClientRect();
+    expect(mode.left).toBeGreaterThanOrEqual(picker.right);
+    expect(mode.top + mode.height / 2).toBeCloseTo(picker.top + picker.height / 2, 0);
+  });
+  await userEvent.click(permissions);
+  await expect.element(page.getByRole("menuitemradio").first()).toBeVisible();
+});
+
+it("moves priority and due date to the header when thread details collapse", async () => {
+  using stack = new DisposableStack();
+  const style = document.createElement("style");
+  style.textContent = appCss;
+  document.head.append(style);
+  stack.defer(() => style.remove());
+  const thread = threadWithHistory("work-controls", 1);
+  using _environment = installFakeEnvironment([thread], {
+    settings: {
+      threadPriorities: { [thread.id]: { level: "P1", manual: true } },
+      threadWorkflows: { [thread.id]: { status: "review", manual: true } },
+      threadDueDates: { [thread.id]: { date: "2027-01-05", manual: true } },
+      threadTargets: { [thread.id]: { date: "2027-01-04", manual: true } },
+    },
+  });
+  await page.viewport(1600, 900);
+  await using _app = await openApp(`/${ENVIRONMENT_ID}/${thread.id}`, () =>
+    __setClientSettingsForTests({
+      ...DEFAULT_CLIENT_SETTINGS,
+      onboardingCompletedAt: "2026-01-01T00:00:00.000Z",
+      sidebarTabs: [{ id: "issues", name: "Issues", folders: [], pickOnly: false }],
+    }),
+  );
+  await expect.element(page.getByTestId("composer-editor")).toBeVisible();
+
+  const work = page.getByText("Progress target", { exact: true }).first();
+  await expect.element(work).toBeVisible();
+  expect(document.querySelector("[data-prompt-project]")).toBeNull();
+  const panel = work.element().closest('[data-thread-details-block="work"]')!;
+  expect(panel.textContent).toContain("P1");
+  expect(panel.textContent).toContain("01/04");
+  expect(panel.textContent).toContain("01/05");
+  await userEvent.click(page.getByRole("button", { name: /^Progress target/ }).first());
+  await expect.element(page.getByLabelText("Progress target").first()).toHaveValue("2027-01-04");
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(page.getByRole("button", { name: /^Status.*Review/ }).first());
+  await userEvent.click(page.getByRole("button", { name: "Waiting", exact: true }).first());
+  await expect.element(page.getByRole("dialog").getByLabelText("Reason")).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  const ref = scopeThreadRef(ENVIRONMENT_ID, thread.id);
+  act(() => useRightPanelStore.getState().setThreadPanelOpen(ref, "inline", false));
+  await vi.waitFor(() =>
+    expect(document.querySelector("[data-thread-work-header]")?.textContent).toContain("01/05"),
+  );
+  await userEvent.click(page.getByRole("button", { name: /Priority.*P1/ }).first());
+  await expect.element(page.getByRole("button", { name: "P0", exact: true }).first()).toBeVisible();
+  await userEvent.keyboard("{Escape}");
+  await userEvent.click(page.getByRole("button", { name: /^Due date/ }).first());
+  await expect
+    .element(page.getByLabelText("Due date", { exact: true }).first())
+    .toHaveValue("2027-01-05");
+  await userEvent.keyboard("{Escape}");
+  act(() => useRightPanelStore.getState().setThreadPanelOpen(ref, "inline", true));
 });

@@ -1,3 +1,4 @@
+import { ThreadWorkControls } from "./ThreadWorkControls";
 import { AuthOrchestrationOperateScope } from "@t3tools/contracts/auth";
 import type { EnvironmentId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { ScopedThreadRef } from "@t3tools/contracts/environment";
@@ -69,6 +70,7 @@ interface ChatHeaderProps {
   /** The origin thread, for its own menu. Omitted when the thread came from a workflow run. */
   originThreadEnvironmentId?: EnvironmentId | undefined;
   originThreadId?: ThreadId | undefined;
+  detailsCollapsed?: boolean;
   rightPanelOpen: boolean;
   /** Omitted where the project is a plain label: a thread pop-out starts no threads. */
   onNewThreadInProject?: (() => void) | undefined;
@@ -98,6 +100,7 @@ export const ChatHeader = memo(function ChatHeader({
   onOpenOrigin,
   originThreadEnvironmentId,
   originThreadId,
+  detailsCollapsed,
   rightPanelOpen,
   onNewThreadInProject,
   onOpenProjectSettings,
@@ -485,6 +488,14 @@ export const ChatHeader = memo(function ChatHeader({
           ) : null}
         </WorkspaceBreadcrumbItem>
       </WorkspaceBreadcrumb>
+      {isServerThread && detailsCollapsed && (
+        <ThreadWorkControls
+          key={activeThreadId}
+          environmentId={activeThreadEnvironmentId}
+          threadId={activeThreadId}
+          compact
+        />
+      )}
       {isServerThread ? <GuestShareIndicator threadRef={activeThreadRef} /> : null}
     </div>
   );

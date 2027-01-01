@@ -1,3 +1,4 @@
+import { ThreadWorkControls } from "./ThreadWorkControls";
 import type { EnvironmentId, ProjectId, ThreadId } from "@t3tools/contracts/baseSchemas";
 import type { EditorId } from "@t3tools/contracts/editor";
 import type { ResolvedKeybindingsConfig } from "@t3tools/contracts/keybindings";
@@ -363,6 +364,13 @@ export function ThreadDetailsPanel(props: ThreadDetailsPanelProps) {
         return (
           <>
             <div className="group/details-items">
+              {props.isServerThread && (
+                <ThreadWorkControls
+                  key={props.threadId}
+                  environmentId={props.environmentId}
+                  threadId={props.threadId}
+                />
+              )}
               <ThreadDetailsBlocks order={order} blocks={blocks} />
 
               {/* Shown only when no section above has content, so an emptied card can be refilled.

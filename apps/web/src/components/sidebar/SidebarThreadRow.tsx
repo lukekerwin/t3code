@@ -1,3 +1,4 @@
+import { PullRequestGlyph } from "../pullRequest/pullRequestIcons";
 import { queueTopic } from "@t3tools/client-runtime/state/thread-list";
 import type { ServerSettings, ThreadNextAction, ThreadWorkflow } from "@t3tools/contracts/settings";
 import { formatModelSlugName } from "@t3tools/shared/model";
@@ -57,6 +58,9 @@ import {
   CircleAlertIcon,
   CircleCheckIcon,
   CircleDashedIcon,
+  InboxIcon,
+  BanIcon,
+  CalendarDaysIcon,
   CircleDotDashedIcon,
   ClockIcon,
   FolderGit2Icon,
@@ -894,19 +898,23 @@ const dropVerbBadge: Record<SidebarDropVerb, ReactNode> = {
   ),
 };
 
-const WORKFLOW_BADGES = {
-  backlog: { icon: "working", className: "text-muted-foreground" },
+export const WORKFLOW_BADGES = {
+  backlog: { icon: "backlog", className: "text-muted-foreground" },
   working: { icon: "working", className: "text-info-foreground" },
   input: { icon: "input", className: "text-indigo-600 dark:text-indigo-300" },
-  meeting: { icon: "waiting", className: "text-sky-500" },
-  "pr-review": { icon: "waiting", className: "text-amber-500" },
+  meeting: { icon: "meeting", className: "text-sky-500" },
+  "pr-review": { icon: "pullRequest", className: "text-amber-500" },
   send: { icon: "send", className: "text-sky-500" },
   review: { icon: "approval", className: "text-violet-500" },
   waiting: { icon: "waiting", className: "text-orange-500" },
-  blocked: { icon: "failed", className: "text-destructive-foreground" },
+  blocked: { icon: "blocked", className: "text-destructive-foreground" },
   done: { icon: "done", className: "text-success-foreground" },
 } as const;
 const TOP_STATUS_ICONS = {
+  backlog: InboxIcon,
+  blocked: BanIcon,
+  meeting: CalendarDaysIcon,
+  pullRequest: PullRequestGlyph.pullRequest,
   send: MailIcon,
   connection: UnplugIcon,
   working: CircleDashedIcon,
@@ -1048,7 +1056,6 @@ export function resolveSidebarThreadStatus(
 }
 
 export function ThreadTopStatusLabel(props: {
-  dot?: boolean;
   topStatus: { label: string; icon: keyof typeof TOP_STATUS_ICONS; className: string };
   status: ThreadListStatus;
   thread: Pick<SidebarThreadSummary, "environmentId" | "latestRun" | "runtime">;
@@ -1062,11 +1069,7 @@ export function ThreadTopStatusLabel(props: {
         : null;
   return (
     <span className={cn("inline-flex items-center gap-1 font-medium", topStatus.className)}>
-      {props.dot ? (
-        <span aria-hidden className="size-1.5 shrink-0 rounded-full bg-current" />
-      ) : (
-        <TopStatusIcon icon={topStatus.icon} />
-      )}
+      <TopStatusIcon icon={topStatus.icon} />
       {/* Not a live region: a collapsed sidebar is inert, so
           BackgroundThreadAnnouncer and the open thread's
           timeline speak status changes instead. */}
@@ -1958,7 +1961,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
   const statusNode = pendingSync ? (
     <PendingSyncLabel />
   ) : topStatus ? (
-    <ThreadTopStatusLabel dot={compact} topStatus={topStatus} status={status} thread={thread} />
+    <ThreadTopStatusLabel topStatus={topStatus} status={status} thread={thread} />
   ) : null;
   const itemNode = (token: SidebarRowToken): ReactNode => {
     switch (token.id) {

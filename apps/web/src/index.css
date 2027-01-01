@@ -3038,3 +3038,104 @@ code {
 .messages-timeline-scroll:focus-visible {
   outline: none;
 }
+
+[data-slot="composer-shell"]:has([data-inline-prompt])::before {
+  background: var(--background);
+  backdrop-filter: none;
+  -webkit-backdrop-filter: none;
+}
+
+/* Scout's desktop prompt. Keep a single editor and action set across pane resizes. */
+@container composer-surface (min-width: 32rem) {
+  [data-slot="composer-host"]:has([data-inline-prompt]) {
+    box-shadow: none;
+    background: var(--background);
+  }
+  [data-slot="composer-host"]:has([data-inline-prompt])::before,
+  [data-slot="composer-host"]:has([data-inline-prompt])::after {
+    display: none;
+  }
+
+  [data-inline-prompt] {
+    display: grid;
+    grid-template-columns: auto minmax(0, 1fr) auto;
+    grid-template-rows: auto auto;
+    align-items: end;
+    isolation: isolate;
+    column-gap: 0.5rem;
+    row-gap: 0.25rem;
+    --prompt-inset: 0.375rem;
+    padding-inline: var(--prompt-inset);
+
+    &::before {
+      content: "";
+      grid-area: 1 / 1 / 2 / -1;
+      align-self: stretch;
+      margin-inline: calc(-1 * var(--prompt-inset));
+      background: var(--chat-composer-glass-surface);
+      border: 1px solid var(--border);
+      border-radius: 1.5rem;
+      pointer-events: none;
+      z-index: -1;
+    }
+    &:focus-within::before {
+      border-color: color-mix(in srgb, var(--foreground) 28%, var(--border));
+    }
+    & [data-chat-composer-body] {
+      grid-area: 1 / 2;
+      min-width: 0;
+      align-self: center;
+      padding: 0.625rem 0;
+    }
+    & .composer-tiptap {
+      min-height: round(up, calc(1lh + 0.5rem), 1px);
+    }
+    & [data-chat-composer-footer],
+    & [data-chat-composer-actions] {
+      display: contents;
+    }
+    & [data-prompt-attach] {
+      grid-area: 1 / 1;
+      margin: var(--prompt-inset) 0;
+      border-radius: 50%;
+      background: var(--muted);
+    }
+    & [data-prompt-attach] button {
+      width: 2rem;
+      height: 2rem;
+      border-radius: 50%;
+    }
+    & [data-prompt-submit] {
+      grid-area: 1 / 3;
+      display: flex;
+      align-items: center;
+      gap: 0.5rem;
+      margin-block: var(--prompt-inset);
+    }
+    & [data-chat-composer-footer-controls] {
+      grid-area: 2 / 1 / 3 / -1;
+      align-self: center;
+    }
+    & [data-prompt-project] {
+      grid-area: 2 / 1 / 3 / -1;
+      display: flex;
+      align-items: center;
+      gap: 0.375rem;
+      width: fit-content;
+      max-width: 23%;
+      align-self: center;
+      color: var(--muted-foreground);
+      font-size: 0.75rem;
+      margin-inline-start: 0.5rem;
+    }
+    &:has([data-prompt-project]) [data-chat-composer-footer-controls] {
+      margin-inline-start: 27%;
+    }
+  }
+  [data-context-row] [data-inline-prompt] [data-prompt-project] {
+    display: none;
+  }
+  [data-context-row] [data-inline-prompt] [data-chat-composer-footer-controls] {
+    margin-inline-start: 0;
+  }
+}

@@ -655,10 +655,31 @@ export function useEnvironmentSpeechInput(input: HookInput) {
         const environmentId = destination.localDefaultEnvironmentId;
         dropGrantedPress();
         await new Promise<void>((settle) => {
-          const press = { owner: latestRef.current.input.ownerKey, settle };
+          const notice = toastManager.add({
+            type: "loading",
+            title: m(msg("Preparing voice input…")),
+            timeout: GRANT_RESUME_WINDOW_MS,
+          });
+          const press = {
+            owner: latestRef.current.input.ownerKey,
+            settle: () => {
+              toastManager.close(notice);
+              settle();
+            },
+          };
           grantedPressRef.current = press;
           window.setTimeout(() => {
-            if (grantedPressRef.current === press) dropGrantedPress();
+            if (grantedPressRef.current !== press) return;
+            dropGrantedPress();
+            if (mountedRef.current && latestRef.current.input.ownerKey === press.owner) {
+              toastManager.add({
+                type: "info",
+                title: m(msg("Voice input took too long to start")),
+                description: m(
+                  msg("No audio was recorded. Press the microphone again when it appears."),
+                ),
+              });
+            }
           }, GRANT_RESUME_WINDOW_MS);
           chooseAudioDestination({ kind: "environment", environmentId });
         });
