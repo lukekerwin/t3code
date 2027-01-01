@@ -27,11 +27,11 @@ it("defaults to the global queue and can return to it after filtering by type", 
   await using screen = await render(<Strip />);
   const select = page.getByRole("combobox", { name: "Work type" });
   await expect.element(select).toHaveValue("");
-  expect(screen.container.textContent).toContain("P2(1)");
+  expect(screen.container.textContent).toContain("P21");
   await select.selectOptions("issues");
-  expect(screen.container.textContent).not.toContain("P2(1)");
+  expect(screen.container.textContent).toContain("P20");
   await select.selectOptions("");
-  expect(screen.container.textContent).toContain("P2(1)");
+  expect(screen.container.textContent).toContain("P21");
 });
 
 it("isolates one level, defaults unset priorities to P2 and clears with All or a second click", async () => {

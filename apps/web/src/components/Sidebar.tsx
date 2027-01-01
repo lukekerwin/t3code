@@ -3949,8 +3949,8 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               if (showRecentSearches) clearSearchHighlight();
             }}
           >
-            {sidebarTabs.strip}
             <SidebarThreadHeader
+              filters={sidebarTabs.filters}
               hasProjects={projects.length > 0 || excludedIds.length > 0}
               projectScope={
                 <SidebarProjectScopeMenu
@@ -3986,6 +3986,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
               searchHighlight={searchHighlight}
               onClearSearch={clearThreadSearch}
             />
+            {sidebarTabs.strip}
             {scopedProjectGroups.length > 0 && !showEmptyState ? (
               <div className="mt-1 flex px-2">
                 <SharedTooltipTrigger
@@ -4097,6 +4098,7 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
             )
           ) : null}
           {/* A scope can hide every active thread; say so even when its project still has settled ones. */}
+          {showThreadList && sidebarListItems.length === 0 && sidebarTabs.shelf}
           {showEmptyState ? (
             <div className="flex flex-col items-center gap-2 px-2 py-6 text-center text-xs text-muted-foreground/60">
               {sidebarTabs.priorityFilter || sidebarTabs.workFilter !== "all" ? (
@@ -4575,12 +4577,17 @@ export default function Sidebar({ routeReveal }: { routeReveal: SidebarRouteReve
                           );
                           break;
                         case "settled-header":
+                          if (sidebarTabs.shelf)
+                            items.push(<li key="background-shelf">{sidebarTabs.shelf}</li>);
                           items.push(
                             <SidebarSectionHeader
                               key="settled-shelf-header"
                               marker="settled-header"
                               className={cn(
-                                workingThreads.length + snoozedThreads.length === 0 && "mt-auto",
+                                sidebarTabs.enabled
+                                  ? "rounded-lg bg-success/8"
+                                  : workingThreads.length + snoozedThreads.length === 0 &&
+                                      "mt-auto",
                               )}
                               label={gt({ context: "sidebar section" })`Settled`}
                               count={settledCount}

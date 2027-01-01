@@ -2149,7 +2149,25 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
           hasContent: (token) => nodeFor(token) !== null,
         },
   );
-  const middleFolds = !compact && resolvedLines.middle === null;
+  const sparse =
+    compact &&
+    !dateBadge &&
+    !effort &&
+    !showPin &&
+    !prBadge &&
+    (!nextAction || topic === nextAction.text);
+  const queuePriority = compact ? (
+    <span
+      data-testid="queue-priority"
+      className={cn(
+        "shrink-0 text-xs font-semibold tabular-nums",
+        priorityColor[priority?.level ?? "P2"],
+      )}
+    >
+      {priority?.level ?? "P2"}
+    </span>
+  ) : null;
+  const middleFolds = compact ? sparse : resolvedLines.middle === null;
   const showAction = nextAction && (inFolderVariant || titleLine !== "bottom");
   const bottomFolds = compact || (resolvedLines.bottom === null && !showAction);
   const tokensFor = (line: "top" | "middle" | "bottom") => resolvedLines[line] ?? [];
@@ -2499,10 +2517,14 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
       data-sidebar-section={props.section}
       {...sortableRootProps}
       {...(fileDropHandlers ?? {})}
-      // The hints are the rendered heights inside py-0.5. Revealing the open thread measures rows
+      data-queue-row={compact || undefined}
+      // The hints are the rendered heights excluding list padding. Revealing the open thread measures rows
       // that have not rendered yet, so a hint off by a pixel lands it a pixel short per row above.
       className={cn(
-        "list-none py-0.5 [content-visibility:auto]",
+        "list-none [content-visibility:auto]",
+        compact
+          ? "bg-sidebar-foreground/[0.065] [&:not([data-queue-row]+*)]:rounded-t-lg [&:not(:has(+[data-queue-row]))]:rounded-b-lg"
+          : "py-0.5",
         sortable?.isDragging && "relative z-20",
         props.dragInGroup && "ps-5",
       )}
@@ -2540,8 +2562,8 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
         <div
           className={cn(
             "relative z-10 px-(--sidebar-row-content-inset) py-(--sidebar-content-inset)",
-            compact &&
-              "grid grid-cols-[max-content_1.25rem_minmax(0,1fr)] grid-rows-2 gap-x-2 gap-y-1",
+            compact && "grid grid-cols-[max-content_1.25rem_minmax(0,1fr)] gap-x-2 gap-y-1",
+            compact && !sparse && "grid-rows-2",
             titleGrows ? "min-h-(--sidebar-card-height)" : "h-(--sidebar-card-height)",
           )}
           style={{ "--sidebar-card-height": cardHeight } as CSSProperties}
@@ -2550,25 +2572,22 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
             <>
               <span
                 data-testid="queue-rank"
-                className="row-span-2 flex min-w-7 items-center justify-center text-xs font-medium tabular-nums text-muted-foreground"
+                className={cn(
+                  "flex min-w-5 items-center justify-center text-xs tabular-nums text-muted-foreground",
+                  !sparse && "row-span-2",
+                )}
               >
-                #{props.queuePosition}
+                {props.queuePosition}
               </span>
-              <div className="row-span-2 grid grid-rows-2 place-items-center gap-1">
+              <div
+                className={cn("grid place-items-center gap-1", !sparse && "row-span-2 self-start")}
+              >
                 <span
                   role="img"
                   aria-label={props.projectDisplayName ?? gt`Project`}
                   className="flex size-5 items-center justify-center"
                 >
                   {projectFavicon ?? props.projectDisplayName?.slice(0, 1)}
-                </span>
-                <span
-                  className={cn(
-                    "text-xs font-semibold tabular-nums",
-                    priorityColor[priority?.level ?? "P2"],
-                  )}
-                >
-                  {priority?.level ?? "P2"}
                 </span>
               </div>
             </>
@@ -2601,6 +2620,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
                 renderLine("top", topTokens.slice(leadingTopTokens))
               )}
             </div>
+            {sparse && queuePriority}
             {sortable?.isDragging ? (
               dragDestination
             ) : (
@@ -2715,6 +2735,7 @@ export const SidebarThreadRow = memo(function SidebarThreadRow(props: SidebarThr
               {compact ? (
                 <>
                   <div className="flex min-w-0 flex-1 items-center gap-1.5 overflow-x-clip text-xs text-muted-foreground">
+                    {queuePriority}
                     {pinIndicator}
                     {effort && (
                       <span className="shrink-0 tabular-nums text-foreground/80">

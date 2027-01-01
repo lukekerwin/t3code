@@ -68,13 +68,13 @@ export function AccountFocus({
     >
       <ComboboxTrigger
         aria-label={gt`Account focus` + " · " + (selected?.name ?? reset)}
-        className="min-w-0 flex-1 cursor-pointer"
+        className="min-w-24 flex-1 cursor-pointer"
       >
-        <span className="flex h-7 min-w-0 items-center gap-2 rounded-md bg-accent/60 px-2 text-xs hover:bg-accent">
-          {selected?.icon ?? <LayersIcon className="size-3.5 shrink-0 text-muted-foreground" />}
-          <span className="truncate">{selected?.name ?? gt`Account focus`}</span>
+        <span className="flex h-7 min-w-0 items-center gap-1 rounded-md border-s border-sidebar-border px-2 text-xs hover:bg-accent">
+          {selected?.icon}
+          <span className="truncate">{selected?.name ?? reset}</span>
           <span className="ml-auto shrink-0 text-2xs tabular-nums text-muted-foreground">
-            {selected ? gt`+ P0` : rows.length}
+            {selected ? gt`+ P0` : null}
           </span>
           <ChevronsUpDownIcon className="size-3.5 shrink-0 text-muted-foreground" />
         </span>

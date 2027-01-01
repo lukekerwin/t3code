@@ -52,6 +52,6 @@ it("searches by account name, selects with Enter and resets across tabs", async 
   expect(trigger.element().textContent).toContain("Alpha");
   await trigger.click();
   await page.getByRole("option", { name: "All accounts" }).click();
-  expect(trigger.element().textContent).toContain("Account focus");
+  expect(trigger.element().textContent).toContain("All accounts");
   expect(screen.container.scrollWidth).toBeLessThanOrEqual(screen.container.clientWidth);
 });

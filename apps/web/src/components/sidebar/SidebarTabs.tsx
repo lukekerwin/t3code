@@ -1,3 +1,5 @@
+import { ChevronDownIcon, ChevronRightIcon, SlidersHorizontalIcon } from "lucide-react";
+import { Popover, PopoverPopup, PopoverTrigger } from "../ui/popover";
 import { AccountFocus, accountCounts, countAccountThread } from "./AccountFocus";
 import { groupIconFallbacks } from "@t3tools/client-runtime/state/project-grouping";
 import { ProjectFavicon } from "../ProjectFavicon";
@@ -72,7 +74,7 @@ export function QueueTypeFilter({
   return (
     <select
       aria-label={gt`Work type`}
-      className="h-7 min-w-0 max-w-[40%] truncate rounded-md bg-muted/50 px-1 text-xs text-foreground"
+      className="h-7 min-w-0 flex-1 truncate rounded-md bg-muted/50 px-1 text-xs text-foreground"
       value={value ?? ""}
       onChange={(event) => onChange(event.currentTarget.value || null)}
     >
@@ -101,22 +103,22 @@ export function SidebarPriorityFilter({
       aria-label={gt`Priority`}
       variant="default"
       size="compact"
-      className="mx-2 mb-1 w-[calc(100%-1rem)] *:flex-1"
+      className="shrink-0"
       value={[value ?? "all"]}
       onValueChange={([next]) =>
         onChange(PriorityLevel.literals.find((level) => level === next) ?? null)
       }
     >
-      <Toggle value="all">
-        <span className="text-xs">{gt`All`}</span>
-      </Toggle>
+      {(!counts || value) && (
+        <Toggle value="all">
+          <span className="text-xs">{gt`All`}</span>
+        </Toggle>
+      )}
       {PriorityLevel.literals.map((level) => (
         <Toggle key={level} value={level}>
           <span dir="ltr" className="inline-flex items-baseline gap-1 text-xs tabular-nums">
             <span className={priorityColor[level]}>{level}</span>
-            {counts?.[level] ? (
-              <span className="text-muted-foreground">({counts[level]})</span>
-            ) : null}
+            {counts ? <span className="text-muted-foreground">{counts[level] ?? 0}</span> : null}
           </span>
         </Toggle>
       ))}
@@ -485,6 +487,24 @@ export function useSidebarTabs(input: {
     return tabs.some((tab) => tab.id === tabId) ? tabId : "";
   };
 
+  const workLabels = {
+    open: gt`Open`,
+    actionable: gt`Actionable`,
+    quick: gt`Quick wins`,
+    send: gt`Send`,
+    waiting: gt`Waiting`,
+    all: gt`All`,
+  };
+  const workControls = (
+    <SidebarWorkFilter
+      value={background ? "background" : workFilter}
+      onChange={(value) => {
+        setBackground(false);
+        if (value === "waiting" || value === "all") setReplies(false);
+        setSelectedWork(value);
+      }}
+    />
+  );
   return {
     enabled,
     priorityFilter,
@@ -578,10 +598,97 @@ export function useSidebarTabs(input: {
       if (tabId !== "") persistThreadTab(threadKeyOf(thread), tabId);
       return true;
     },
+    filters: enabled ? (
+      <Popover>
+        <PopoverTrigger
+          render={
+            <button
+              type="button"
+              className="flex h-7 items-center gap-1 rounded-md px-1.5 text-xs text-sidebar-muted-foreground hover:bg-sidebar-row-hover"
+            />
+          }
+        >
+          <SlidersHorizontalIcon className="size-4" />
+          {gt`Filters`}
+          {(activeTabId || replies) && (
+            <span className="max-w-20 truncate font-medium text-sidebar-foreground">
+              {[tabs.find((tab) => tab.id === activeTabId)?.name, replies && gt`Replies`]
+                .filter(Boolean)
+                .join(" · ")}
+            </span>
+          )}
+        </PopoverTrigger>
+        <PopoverPopup width="lg" align="end" padding="compact" aria-label={gt`Filters`}>
+          <div className="mb-2 flex items-center gap-1 text-xs">
+            <QueueTypeFilter
+              tabs={tabs}
+              value={activeTabId}
+              onChange={(id) => {
+                setBackground(false);
+                useQueueType.setState({ id });
+              }}
+            />
+            <button
+              type="button"
+              aria-pressed={replies}
+              aria-description={gt`Messages and approvals`}
+              className="h-6 rounded-md px-2 text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
+              onClick={() => {
+                setBackground(false);
+                setReplies(!replies);
+                setSelectedWork("open");
+              }}
+            >{gt`Replies`}</button>
+          </div>
+          {workControls}
+          <button
+            type="button"
+            className="mt-2 text-xs text-muted-foreground hover:text-foreground"
+            onClick={resetQueue}
+          >
+            {gt`Global queue`} · {gt`Reset`}
+          </button>
+        </PopoverPopup>
+      </Popover>
+    ) : null,
+    shelf: enabled ? (
+      <button
+        type="button"
+        aria-pressed={background}
+        onClick={() => {
+          resetQueue();
+          setBackground(!background);
+        }}
+        className="my-1 flex h-9 w-full items-center gap-2 rounded-lg bg-info/8 px-3 text-xs text-sidebar-muted-foreground hover:bg-info/15 aria-pressed:bg-info/20"
+      >
+        {gt`Background`}
+        <span className="ms-auto tabular-nums">{references.size}</span>
+        <ChevronRightIcon className="size-3.5" />
+      </button>
+    ) : null,
     strip: enabled ? (
       <>
         {editing && <WorkflowDialog thread={editing} close={() => setEditing(null)} />}
-        <div className="mx-2 mb-1 flex items-center gap-1 text-xs">
+        <div className="mx-2 mb-1 flex flex-wrap items-center gap-x-1 text-xs">
+          <Popover>
+            <PopoverTrigger
+              render={
+                <button
+                  type="button"
+                  className="flex h-7 items-center gap-1 rounded px-1 font-medium hover:bg-sidebar-row-hover"
+                />
+              }
+            >
+              {background ? gt`Background` : workLabels[workFilter]}{" "}
+              <span className="font-normal tabular-nums text-muted-foreground">
+                {background ? references.size : positions.size}
+              </span>
+              <ChevronDownIcon className="size-3" />
+            </PopoverTrigger>
+            <PopoverPopup width="lg" align="start" padding="compact" aria-label={gt`Work status`}>
+              {workControls}
+            </PopoverPopup>
+          </Popover>
           <AccountFocus
             accounts={accountRows}
             value={focus?.projectKey ?? ""}
@@ -593,62 +700,15 @@ export function useSidebarTabs(input: {
               setSelectedWork("open");
             }}
           />
-          <QueueTypeFilter
-            tabs={tabs}
-            value={activeTabId}
-            onChange={(id) => {
-              setBackground(false);
-              useQueueType.setState({ id });
-            }}
-          />
-          <button
-            type="button"
-            aria-pressed={replies}
-            aria-description={gt`Messages and approvals`}
-            className="h-6 rounded-md px-2 text-muted-foreground hover:bg-accent aria-pressed:bg-accent aria-pressed:text-foreground"
-            onClick={() => {
-              setBackground(false);
-              setReplies(!replies);
-              setSelectedWork("open");
-            }}
-          >{gt`Replies`}</button>
-        </div>
-        <SidebarPriorityFilter
-          counts={totals.get("all")}
-          value={priorityFilter}
-          onChange={setSelectedPriority}
-        />
-        <SidebarWorkFilter
-          value={background ? "background" : workFilter}
-          onChange={(value) => {
-            setBackground(false);
-            if (value === "waiting" || value === "all") setReplies(false);
-            setSelectedWork(value);
-          }}
-        />
-        <div className="mx-3 mb-1 flex items-center justify-between text-xs text-muted-foreground">
-          <button type="button" className="hover:text-foreground" onClick={resetQueue}>
-            {gt`Global queue`} · {positions.size}
-            {focus ||
-            replies ||
-            activeTabId ||
-            priorityFilter ||
-            background ||
-            workFilter !== "open"
-              ? " · " + gt`Reset`
-              : ""}
-          </button>
-          <button
-            type="button"
-            aria-pressed={background}
-            className="rounded px-1.5 py-0.5 hover:text-foreground aria-pressed:bg-accent aria-pressed:text-foreground"
-            onClick={() => {
-              resetQueue();
-              setBackground(!background);
-            }}
-          >
-            {gt`Background`} · {references.size}
-          </button>
+
+          <div className="ms-auto">
+            {" "}
+            <SidebarPriorityFilter
+              counts={totals.get("all")}
+              value={priorityFilter}
+              onChange={setSelectedPriority}
+            />
+          </div>
         </div>
       </>
     ) : null,

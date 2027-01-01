@@ -1976,22 +1976,32 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     </SidebarProvider>,
   );
   const content = () => screen.container.textContent;
-  expect(content()).toContain("Global queue · 5");
+  await expect.element(page.getByRole("button", { name: /Open 5/ })).toBeVisible();
   expect(content()).not.toContain("Working · 2");
   const ranks = () =>
     Array.from(
       screen.container.querySelectorAll('[data-testid="queue-rank"]'),
       (el) => el.textContent,
     );
-  expect(ranks()).toEqual(["#1", "#2", "#3", "#4", "#5"]);
+  expect(ranks()).toEqual(["1", "2", "3", "4", "5"]);
   const rankOf = (label: string) =>
     Array.from(screen.container.querySelectorAll('[data-testid="queue-rank"]')).find((el) =>
       el.closest("[data-sidebar-row]")?.textContent?.includes(label),
     )?.textContent;
+  const compactRows = screen.container.querySelectorAll("[data-queue-row]");
+  expect(
+    [...compactRows].some(
+      (item) =>
+        item.getBoundingClientRect().height < 44 &&
+        item.querySelector('[data-testid="queue-priority"]'),
+    ),
+  ).toBe(true);
   const approvalRank = rankOf("Thread 4");
   expect(approvalRank).toBeTruthy();
   expect(rankOf("Thread 5")).toBeTruthy();
   expect(rankOf("Thread 6")).toBeTruthy();
+  const filters = page.getByRole("button", { name: "Filters", exact: true });
+  await filters.click();
   await page.getByRole("button", { name: "Actionable" }).click();
   await vi.waitFor(() => expect(content()).not.toContain("Thread 5"));
   expect(content()).not.toContain("Thread 6");
@@ -1999,10 +2009,11 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
   await page.getByRole("button", { name: "Open", exact: true }).click();
   const buildRank = rankOf("Review the revised");
   expect(buildRank).toBeTruthy();
-  expect(content()).toContain("Background · 1");
+  await expect.element(page.getByRole("button", { name: /Background 1/ })).toBeVisible();
   expect(content()).not.toContain("Thread 3");
   expect(content()).toContain("Thread 4");
   await page.getByRole("combobox", { name: "Work type" }).selectOptions("builds");
+  await userEvent.keyboard("{Escape}");
   await vi.waitFor(() => expect(ranks()).toEqual([buildRank]));
   const row = screen
     .getByTestId("queue-date")
@@ -2022,7 +2033,7 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     expect(date.getBoundingClientRect().right).toBeGreaterThan(box.right - 24);
     expect(rank.getBoundingClientRect().height).toBeGreaterThan(35);
     const logo = rank.nextElementSibling!.querySelector('[role="img"]')!;
-    const priority = logo.nextElementSibling!;
+    const priority = row.querySelector('[data-testid="queue-priority"]')!;
     const title = screen
       .getByText("Review the revised handoff and share any final feedback before the rollout")
       .element();
@@ -2032,12 +2043,16 @@ it("keeps global positions when filtering, parking only quiet Assistant referenc
     expect(Math.abs(centerY(priority) - centerY(date))).toBeLessThan(2);
     expect(logo.getBoundingClientRect().right).toBeLessThan(title.getBoundingClientRect().left);
     expect(priority.textContent).toBe("P2");
+    expect(
+      Math.abs(priority.getBoundingClientRect().left - title.getBoundingClientRect().left),
+    ).toBeLessThan(2);
     expect(row.scrollWidth).toBeLessThanOrEqual(row.clientWidth + 1);
   }
   expect(content()).toContain("Thread 2");
   await vi.waitFor(() => expect(content()).not.toContain("Thread 1"));
-  await page.getByRole("button", { name: /Background · 1/ }).click();
+  await page.getByRole("button", { name: /Background 1/ }).click();
   expect(content()).toContain("Thread 3");
+  await filters.click();
   await page.getByRole("button", { name: /Global queue/ }).click();
   expect(content()).toContain("Thread 1");
 });
